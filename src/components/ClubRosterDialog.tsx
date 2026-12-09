@@ -10,6 +10,8 @@ import { UmaPicker } from './UmaPicker';
 
 export interface ClubLiveControls {
   roomId: string | null;
+  /** The roster is shared because it belongs to the live board, so it can't be unshared alone. */
+  linkedToBoard: boolean;
   start: () => Promise<void>;
   leave: () => void;
 }
@@ -102,16 +104,22 @@ export function ClubRosterDialog({ club, live, catalog, namesOnBoard, onClose }:
           >
             Copy
           </button>
-          <button
-            className="btn btn-sm btn-ghost"
-            onClick={() => {
-              if (window.confirm('Stop syncing the club roster on this device? You keep a copy here.')) {
-                live.leave();
-              }
-            }}
-          >
-            Stop syncing
-          </button>
+          {live.linkedToBoard ? (
+            <span>Shared with everyone on the live board.</span>
+          ) : (
+            <button
+              className="btn btn-sm btn-ghost"
+              onClick={() => {
+                if (
+                  window.confirm('Stop syncing the club roster on this device? You keep a copy here.')
+                ) {
+                  live.leave();
+                }
+              }}
+            >
+              Stop syncing
+            </button>
+          )}
         </>
       ) : (
         <>

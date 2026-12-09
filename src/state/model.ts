@@ -44,6 +44,11 @@ export interface Roster {
   title: string;
   teams: Team[];
   settings: Settings;
+  /**
+   * The live club roster that goes with this board. Only set on live boards, so everyone
+   * who opens the board is connected to the same roster. Snapshot links don't carry it.
+   */
+  clubRoomId?: string;
 }
 
 export const MAX_TEAMS = 4;
@@ -171,5 +176,8 @@ export function parseRoster(raw: unknown): Roster | null {
         ? (settings.uniqueMode as UniqueMode)
         : 'character',
     },
+    ...(typeof value.clubRoomId === 'string' && /^[0-9a-f-]{36}$/i.test(value.clubRoomId)
+      ? { clubRoomId: value.clubRoomId }
+      : {}),
   };
 }

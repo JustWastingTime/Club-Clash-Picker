@@ -94,7 +94,7 @@ export function ShareDialog({ roster, live, onClose }: ShareDialogProps) {
               <p>
                 Everyone who opens this link edits the same board, and changes show up for
                 everyone straight away. There's no sign-in, so anyone with the link can edit.
-                {live.clubRoomId && ' It also connects them to your shared club roster.'}
+                {live.clubRoomId && ' It also shares your club roster with them.'}
               </p>
               <CopyField
                 url={buildLiveUrl({ board: live.boardRoomId, club: live.clubRoomId })}

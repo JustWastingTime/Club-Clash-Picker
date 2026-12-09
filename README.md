@@ -41,8 +41,9 @@ It's a snapshot, not a live document — the person maintaining the board is usu
 re-sharing after updates.
 
 When live sync is set up, **Share link → Start live board** gives a live link instead
-(`#room=<id>`). Everyone who opens it edits the same board. The live link also carries the
-club roster room (`&club=<id>`) when the roster is shared. Snapshot links keep working
+(`#room=<id>`). Everyone who opens it edits the same board, and the club roster is shared
+along with it: each live board remembers its club roster room, so anyone who opens the board
+is connected to the same roster (the first time, they can add their own list to it). Snapshot links keep working
 alongside it, and every device still keeps its own copy, so the board survives going
 offline: edits made offline are sent when the connection comes back.
 
