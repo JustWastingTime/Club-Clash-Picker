@@ -1,6 +1,8 @@
 import { ReducerStore, useStore } from './store';
+import { memberKey } from './club';
 import {
   MAX_TEAMS,
+  allLanes,
   parseRoster,
   cloneTeamLayout,
   makeLane,
@@ -21,6 +23,10 @@ export type RosterAction =
   | { type: 'setPlayer'; slotId: string; player: string }
   | { type: 'setNote'; slotId: string; note: string }
   | { type: 'swapSlots'; fromSlotId: string; toSlotId: string }
+  /** Like `swapSlots`, but an empty card that gets swapped out is deleted instead of left behind. */
+  | { type: 'moveSlot'; fromSlotId: string; toSlotId: string }
+  /** Puts a club member on a card, moving their existing card there if they're already placed. */
+  | { type: 'placeMember'; slotId: string; player: string }
   | { type: 'addTeam' }
   | { type: 'removeTeam'; teamId: string }
   | { type: 'setTeamName'; teamId: string; name: string }
@@ -60,6 +66,48 @@ function findSlot(roster: Roster, slotId: string): Slot | undefined {
 /** What moves when a player card is dragged: everything except the slot's position. */
 function slotContents(slot: Slot): Pick<Slot, 'player' | 'picks' | 'note'> {
   return { player: slot.player, picks: slot.picks, note: slot.note };
+}
+
+function isBlank(slot: Slot): boolean {
+  return !slot.player.trim() && slot.picks.length === 0 && !slot.note.trim();
+}
+
+function swapContents(roster: Roster, from: Slot, to: Slot): Roster {
+  const fromContents = slotContents(from);
+  const toContents = slotContents(to);
+  return mapLanes(roster, (lane) =>
+    lane.slots.some((slot) => slot.id === from.id || slot.id === to.id)
+      ? {
+          ...lane,
+          slots: lane.slots.map((slot) =>
+            slot.id === from.id
+              ? { ...slot, ...toContents }
+              : slot.id === to.id
+                ? { ...slot, ...fromContents }
+                : slot,
+          ),
+        }
+      : lane,
+  );
+}
+
+/**
+ * Moves a card onto another. If the card it lands on was blank (no name, umas or note), that
+ * blank card is deleted rather than left where the moved card used to be, as long as its group
+ * keeps at least one slot.
+ */
+function moveSlot(roster: Roster, fromSlotId: string, toSlotId: string): Roster {
+  if (fromSlotId === toSlotId) return roster;
+  const from = findSlot(roster, fromSlotId);
+  const to = findSlot(roster, toSlotId);
+  if (!from || !to) return roster;
+  const swapped = swapContents(roster, from, to);
+  if (!isBlank(to)) return swapped;
+  return mapLanes(swapped, (lane) =>
+    lane.slots.length > 1 && lane.slots.some((slot) => slot.id === from.id)
+      ? { ...lane, slots: lane.slots.filter((slot) => slot.id !== from.id) }
+      : lane,
+  );
 }
 
 function mapSlot(roster: Roster, slotId: string, fn: (slot: Slot) => Slot): Roster {
@@ -102,21 +150,27 @@ export function rosterReducer(roster: Roster, action: RosterAction): Roster {
       const from = findSlot(roster, action.fromSlotId);
       const to = findSlot(roster, action.toSlotId);
       if (!from || !to) return roster;
-      const fromContents = slotContents(from);
-      const toContents = slotContents(to);
-      return mapLanes(roster, (lane) =>
-        lane.slots.some((slot) => slot.id === from.id || slot.id === to.id)
-          ? {
-              ...lane,
-              slots: lane.slots.map((slot) =>
-                slot.id === from.id
-                  ? { ...slot, ...toContents }
-                  : slot.id === to.id
-                    ? { ...slot, ...fromContents }
-                    : slot,
-              ),
-            }
-          : lane,
+      return swapContents(roster, from, to);
+    }
+
+    case 'moveSlot':
+      return moveSlot(roster, action.fromSlotId, action.toSlotId);
+
+    case 'placeMember': {
+      const target = findSlot(roster, action.slotId);
+      const key = memberKey(action.player);
+      if (!target || !key) return roster;
+      if (memberKey(target.player) === key) return roster;
+      // Already on the board somewhere: move that card, umas and note included.
+      const existing = allLanes(roster)
+        .flatMap((lane) => lane.slots)
+        .find((slot) => memberKey(slot.player) === key);
+      if (existing) return moveSlot(roster, existing.id, target.id);
+      // A card with someone else's name on it is theirs, so their umas and note go with them.
+      return mapSlot(roster, target.id, (slot) =>
+        slot.player.trim()
+          ? { ...slot, player: action.player, picks: [], note: '' }
+          : { ...slot, player: action.player },
       );
     }
 
@@ -256,7 +310,10 @@ export function parseRosterAction(raw: unknown): RosterAction | null {
     case 'setNote':
       return has('slotId', 'note') ? (a as unknown as RosterAction) : null;
     case 'swapSlots':
+    case 'moveSlot':
       return has('fromSlotId', 'toSlotId') ? (a as unknown as RosterAction) : null;
+    case 'placeMember':
+      return has('slotId', 'player') ? (a as unknown as RosterAction) : null;
     case 'removeTeam':
     case 'addLane':
       return has('teamId') ? (a as unknown as RosterAction) : null;

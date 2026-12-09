@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Board } from './components/Board';
 import { ClubRosterDialog } from './components/ClubRosterDialog';
-import { useSlotDrag } from './components/useSlotDrag';
+import { RosterSidebar } from './components/RosterSidebar';
+import { useSlotDrag, type DragSource, type DropTarget } from './components/useSlotDrag';
 import { SettingsDialog } from './components/SettingsDialog';
 import { ShareDialog } from './components/ShareDialog';
 import { UmaPicker } from './components/UmaPicker';
@@ -60,6 +61,18 @@ function joinClubRoom(roomId: string) {
   });
 }
 const MEMBER_LIST_ID = 'club-member-names';
+const SIDEBAR_KEY = 'ccp.sidebar.open';
+
+function loadSidebarOpen(): boolean {
+  try {
+    const saved = localStorage.getItem(SIDEBAR_KEY);
+    // Open by default on wide screens, where it doesn't cover the board.
+    return saved == null ? window.innerWidth >= 900 : saved === '1';
+  } catch {
+    return true;
+  }
+}
+
 
 interface Boot {
   store: RosterStore;
@@ -182,6 +195,16 @@ function Picker({ boot, catalog }: { boot: Boot; catalog: Catalog }) {
   const [showSettings, setShowSettings] = useState(false);
   const [showShare, setShowShare] = useState(false);
   const [showClub, setShowClub] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(loadSidebarOpen);
+  const toggleSidebar = () =>
+    setSidebarOpen((open) => {
+      try {
+        localStorage.setItem(SIDEBAR_KEY, open ? '0' : '1');
+      } catch {
+        // Not saved; still applies for this visit.
+      }
+      return !open;
+    });
   const members = useClub(clubStore);
   const membersByName = useMemo(() => indexMembers(members), [members]);
   const [sharedBannerOpen, setSharedBannerOpen] = useState(boot.fromShareLink);
@@ -263,11 +286,47 @@ function Picker({ boot, catalog }: { boot: Boot; catalog: Catalog }) {
     [roster],
   );
 
+  // Which team(s) each player name is on, for the sidebar's "not in a team" filter.
+  const placements = useMemo(() => {
+    const map = new Map<string, string[]>();
+    roster.teams.forEach((team, index) => {
+      const label = team.name.trim() || `Team ${index + 1}`;
+      for (const lane of team.lanes) {
+        for (const slot of lane.slots) {
+          const key = memberKey(slot.player);
+          if (!key) continue;
+          const teams = map.get(key) ?? [];
+          if (!teams.includes(label)) teams.push(label);
+          map.set(key, teams);
+        }
+      }
+    });
+    return map;
+  }, [roster]);
+
   const dispatch = store.dispatch;
 
-  const drag = useSlotDrag((fromSlotId, toSlotId) =>
-    dispatch({ type: 'swapSlots', fromSlotId, toSlotId }),
-  );
+  const drag = useSlotDrag((source: DragSource, target: DropTarget) => {
+    if (source.kind === 'member') {
+      if (target.kind === 'slot') {
+        dispatch({
+          type: 'placeMember',
+          slotId: target.slotId,
+          player: source.name,
+        });
+      }
+      return;
+    }
+    if (target.kind === 'slot') {
+      dispatch({
+        type: 'moveSlot',
+        fromSlotId: source.slotId,
+        toSlotId: target.slotId,
+      });
+    } else {
+      dispatch({ type: 'clearSlot', slotId: source.slotId });
+    }
+  });
 
   const startFresh = useCallback(() => {
     if (session?.roomId) {
@@ -309,223 +368,235 @@ function Picker({ boot, catalog }: { boot: Boot; catalog: Catalog }) {
   const multiTeam = roster.teams.length > 1;
 
   return (
-    <div className="app">
-      <header className="app-header">
-        <div className="brand">
-          <span className="brand-name">Club Clash Picker</span>
-          <input
-            className="title-input"
-            value={roster.title}
-            onChange={(event) => dispatch({ type: 'setTitle', title: event.target.value })}
-            placeholder="Team name"
-            aria-label="Team name"
-          />
-        </div>
-        <div className="header-actions">
-          <button className="btn" onClick={() => setShowClub(true)}>
-            Club roster
-          </button>
-          <button className="btn" onClick={() => setShowSettings(true)}>
-            Settings
-          </button>
-          <button className="btn btn-ghost" onClick={startFresh}>
-            New board
-          </button>
-          <button className="btn btn-primary" onClick={() => setShowShare(true)}>
-            Share link
-          </button>
-        </div>
-      </header>
-
-      <LiveBar board={boardLive} club={clubLive} onLeaveBoard={() => session?.leave()} />
-
-      {sharedBannerOpen && (
-        <div className="notice notice-info">
-          <div className="notice-body">
-            You're viewing a shared board. Edits stay on this device until you share a link back.
-          </div>
-          <button className="btn btn-sm btn-ghost" onClick={() => setSharedBannerOpen(false)}>
-            Got it
-          </button>
-        </div>
-      )}
-
-      {boot.catalogSource === 'bundled' && (
-        <div className="notice notice-warn">
-          <div className="notice-body">
-            Couldn't reach the live uma list, so this is the copy bundled with the site. Very
-            recent releases may be missing.
-          </div>
-        </div>
-      )}
-
-      {issues.length > 0 && (
-        <div className="notice notice-error">
-          <div className="notice-body">
-            <strong>
-              {issues.length === 1 ? '1 clash to sort out' : `${issues.length} clashes to sort out`}
-            </strong>
-            <ul>
-              {issues.map((issue) => (
-                <li key={issue.slotId}>{issue.message}</li>
-              ))}
-            </ul>
-          </div>
-        </div>
-      )}
-
-      <div className="meta-row">
-        <span className="progress-pill">
-          {filled} / {total} slots picked
-        </span>
-        <span>
-          {roster.settings.uniqueMode === 'character'
-            ? 'One uma per character, alts included'
-            : roster.settings.uniqueMode === 'outfit'
-              ? 'One uma per outfit, alts allowed'
-              : 'No unique-uma restriction'}
-        </span>
-        <span>Add more than one uma to a slot to mark it as undecided.</span>
-        <span>Drag a card by its number to swap players.</span>
-      </div>
-
-      <datalist id={MEMBER_LIST_ID}>
-        {members
-          .filter((member) => member.name.trim())
-          .map((member) => (
-            <option key={member.id} value={member.name} />
-          ))}
-      </datalist>
-
-      {roster.teams.map((team) => {
-        const teamLanes = team.lanes;
-        return (
-          <section className={multiTeam ? 'team team-multi' : 'team'} key={team.id}>
-            {multiTeam && (
-              <div className="team-header">
-                <input
-                  className="team-name-input"
-                  value={team.name}
-                  onChange={(event) =>
-                    dispatch({ type: 'setTeamName', teamId: team.id, name: event.target.value })
-                  }
-                  placeholder="Team name"
-                  aria-label="Team name"
-                />
-                <span className="progress-pill">
-                  {filledSlots(teamLanes)} / {totalSlots(teamLanes)}
-                </span>
-                <span className="team-hint">Uniques are counted separately for each team</span>
-                {roster.teams.indexOf(team) > 0 && (
-                  <button
-                    className="btn btn-sm btn-ghost btn-danger"
-                    onClick={() => {
-                      const used = teamLanes.some((lane) =>
-                        lane.slots.some((slot) => slot.player.trim() || slot.picks.length > 0),
-                      );
-                      if (!used || window.confirm(`Remove ${team.name || 'this team'}?`)) {
-                        dispatch({ type: 'removeTeam', teamId: team.id });
-                      }
-                    }}
-                  >
-                    Remove team
-                  </button>
-                )}
-              </div>
-            )}
-            <Board
-              team={team}
-              catalog={catalog}
-              conflicts={conflictsByTeam.get(team.id)!}
-              issueSlotIds={issueSlotIds}
-              dispatch={dispatch}
-              onOpenPicker={setPickerSlotId}
-              drag={drag}
-              membersByName={membersByName}
-              memberListId={MEMBER_LIST_ID}
+    <div className={sidebarOpen ? 'shell shell-sidebar-open' : 'shell'}>
+      <RosterSidebar
+        open={sidebarOpen}
+        onToggle={toggleSidebar}
+        members={members}
+        catalog={catalog}
+        placements={placements}
+        multiTeam={multiTeam}
+        drag={drag}
+        onManage={() => setShowClub(true)}
+      />
+      <div className="app">
+        <header className="app-header">
+          <div className="brand">
+            <span className="brand-name">Club Clash Picker</span>
+            <input
+              className="title-input"
+              value={roster.title}
+              onChange={(event) => dispatch({ type: 'setTitle', title: event.target.value })}
+              placeholder="Team name"
+              aria-label="Team name"
             />
-          </section>
-        );
-      })}
+          </div>
+          <div className="header-actions">
+            <button className="btn" onClick={toggleSidebar}>
+              {sidebarOpen ? 'Hide roster' : 'Club roster'}
+            </button>
+            <button className="btn" onClick={() => setShowSettings(true)}>
+              Settings
+            </button>
+            <button className="btn btn-ghost" onClick={startFresh}>
+              New board
+            </button>
+            <button className="btn btn-primary" onClick={() => setShowShare(true)}>
+              Share link
+            </button>
+          </div>
+        </header>
 
-      {roster.teams.length < MAX_TEAMS && (
-        <button className="btn add-team" onClick={() => dispatch({ type: 'addTeam' })}>
-          + Add Team {roster.teams.length + 1}
-        </button>
-      )}
+        <LiveBar board={boardLive} club={clubLive} onLeaveBoard={() => session?.leave()} />
 
-      {openSlot && (
-        <UmaPicker
-          catalog={catalog}
-          conflicts={conflictsByTeam.get(openSlot.team.id)!}
-          slotId={openSlot.slot.id}
-          slotLabel={
-            (openSlot.slot.player.trim() || `${openSlot.lane.name} #${openSlot.index + 1}`) +
-            (multiTeam ? ` (${openSlot.team.name})` : '')
-          }
-          favorites={membersByName.get(memberKey(openSlot.slot.player))?.favorites}
-          laneTag={openSlot.lane.tag}
-          selected={openSlot.slot.picks}
-          onToggle={(cardId) =>
-            dispatch(
-              openSlot.slot.picks.includes(cardId)
-                ? { type: 'removePick', slotId: openSlot.slot.id, cardId }
-                : { type: 'addPick', slotId: openSlot.slot.id, cardId },
-            )
-          }
-          onClose={() => setPickerSlotId(null)}
-        />
-      )}
+        {sharedBannerOpen && (
+          <div className="notice notice-info">
+            <div className="notice-body">
+              You're viewing a shared board. Edits stay on this device until you share a link back.
+            </div>
+            <button className="btn btn-sm btn-ghost" onClick={() => setSharedBannerOpen(false)}>
+              Got it
+            </button>
+          </div>
+        )}
 
-      {showSettings && (
-        <SettingsDialog
-          roster={roster}
-          dispatch={dispatch}
-          onClose={() => setShowSettings(false)}
-        />
-      )}
+        {boot.catalogSource === 'bundled' && (
+          <div className="notice notice-warn">
+            <div className="notice-body">
+              Couldn't reach the live uma list, so this is the copy bundled with the site. Very
+              recent releases may be missing.
+            </div>
+          </div>
+        )}
 
-      {showClub && (
-        <ClubRosterDialog
-          club={clubStore}
-          live={
-            clubSession
-              ? {
-                  roomId: clubLive.roomId,
-                  linkedToBoard: boardLive.roomId != null && clubLive.roomId === boardClubRoom,
-                  start: async () => {
-                    await clubSession.create();
-                  },
-                  leave: () => clubSession.leave(),
-                }
-              : undefined
-          }
-          catalog={catalog}
-          namesOnBoard={namesOnBoard}
-          onClose={() => setShowClub(false)}
-        />
-      )}
+        {issues.length > 0 && (
+          <div className="notice notice-error">
+            <div className="notice-body">
+              <strong>
+                {issues.length === 1 ? '1 clash to sort out' : `${issues.length} clashes to sort out`}
+              </strong>
+              <ul>
+                {issues.map((issue) => (
+                  <li key={issue.slotId}>{issue.message}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        )}
 
-      {showShare && (
-        <ShareDialog
-          roster={roster}
-          live={
-            session
-              ? {
-                  boardRoomId: boardLive.roomId,
-                  clubRoomId: clubLive.roomId,
-                  start: async () => {
-                    clearHash();
-                    setSharedBannerOpen(false);
-                    await session.create();
-                  },
-                  leave: () => session.leave(),
-                }
-              : undefined
-          }
-          onClose={() => setShowShare(false)}
-        />
-      )}
+        <div className="meta-row">
+          <span className="progress-pill">
+            {filled} / {total} slots picked
+          </span>
+          <span>
+            {roster.settings.uniqueMode === 'character'
+              ? 'One uma per character, alts included'
+              : roster.settings.uniqueMode === 'outfit'
+                ? 'One uma per outfit, alts allowed'
+                : 'No unique-uma restriction'}
+          </span>
+          <span>Add more than one uma to a slot to mark it as undecided.</span>
+          <span>Drag a card by its number to move it. Empty cards it lands on are removed.</span>
+        </div>
+
+        <datalist id={MEMBER_LIST_ID}>
+          {members
+            .filter((member) => member.name.trim())
+            .map((member) => (
+              <option key={member.id} value={member.name} />
+            ))}
+        </datalist>
+
+        {roster.teams.map((team) => {
+          const teamLanes = team.lanes;
+          return (
+            <section className={multiTeam ? 'team team-multi' : 'team'} key={team.id}>
+              {multiTeam && (
+                <div className="team-header">
+                  <input
+                    className="team-name-input"
+                    value={team.name}
+                    onChange={(event) =>
+                      dispatch({ type: 'setTeamName', teamId: team.id, name: event.target.value })
+                    }
+                    placeholder="Team name"
+                    aria-label="Team name"
+                  />
+                  <span className="progress-pill">
+                    {filledSlots(teamLanes)} / {totalSlots(teamLanes)}
+                  </span>
+                  <span className="team-hint">Uniques are counted separately for each team</span>
+                  {roster.teams.indexOf(team) > 0 && (
+                    <button
+                      className="btn btn-sm btn-ghost btn-danger"
+                      onClick={() => {
+                        const used = teamLanes.some((lane) =>
+                          lane.slots.some((slot) => slot.player.trim() || slot.picks.length > 0),
+                        );
+                        if (!used || window.confirm(`Remove ${team.name || 'this team'}?`)) {
+                          dispatch({ type: 'removeTeam', teamId: team.id });
+                        }
+                      }}
+                    >
+                      Remove team
+                    </button>
+                  )}
+                </div>
+              )}
+              <Board
+                team={team}
+                catalog={catalog}
+                conflicts={conflictsByTeam.get(team.id)!}
+                issueSlotIds={issueSlotIds}
+                dispatch={dispatch}
+                onOpenPicker={setPickerSlotId}
+                drag={drag}
+                membersByName={membersByName}
+                memberListId={MEMBER_LIST_ID}
+              />
+            </section>
+          );
+        })}
+
+        {roster.teams.length < MAX_TEAMS && (
+          <button className="btn add-team" onClick={() => dispatch({ type: 'addTeam' })}>
+            + Add Team {roster.teams.length + 1}
+          </button>
+        )}
+
+        {openSlot && (
+          <UmaPicker
+            catalog={catalog}
+            conflicts={conflictsByTeam.get(openSlot.team.id)!}
+            slotId={openSlot.slot.id}
+            slotLabel={
+              (openSlot.slot.player.trim() || `${openSlot.lane.name} #${openSlot.index + 1}`) +
+              (multiTeam ? ` (${openSlot.team.name})` : '')
+            }
+            favorites={membersByName.get(memberKey(openSlot.slot.player))?.favorites}
+            laneTag={openSlot.lane.tag}
+            selected={openSlot.slot.picks}
+            onToggle={(cardId) =>
+              dispatch(
+                openSlot.slot.picks.includes(cardId)
+                  ? { type: 'removePick', slotId: openSlot.slot.id, cardId }
+                  : { type: 'addPick', slotId: openSlot.slot.id, cardId },
+              )
+            }
+            onClose={() => setPickerSlotId(null)}
+          />
+        )}
+
+        {showSettings && (
+          <SettingsDialog
+            roster={roster}
+            dispatch={dispatch}
+            onClose={() => setShowSettings(false)}
+          />
+        )}
+
+        {showClub && (
+          <ClubRosterDialog
+            club={clubStore}
+            live={
+              clubSession
+                ? {
+                    roomId: clubLive.roomId,
+                    linkedToBoard: boardLive.roomId != null && clubLive.roomId === boardClubRoom,
+                    start: async () => {
+                      await clubSession.create();
+                    },
+                    leave: () => clubSession.leave(),
+                  }
+                : undefined
+            }
+            catalog={catalog}
+            namesOnBoard={namesOnBoard}
+            onClose={() => setShowClub(false)}
+          />
+        )}
+
+        {showShare && (
+          <ShareDialog
+            roster={roster}
+            live={
+              session
+                ? {
+                    boardRoomId: boardLive.roomId,
+                    clubRoomId: clubLive.roomId,
+                    start: async () => {
+                      clearHash();
+                      setSharedBannerOpen(false);
+                      await session.create();
+                    },
+                    leave: () => session.leave(),
+                  }
+                : undefined
+            }
+            onClose={() => setShowShare(false)}
+          />
+        )}
+      </div>
     </div>
   );
 }
