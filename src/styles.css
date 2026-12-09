@@ -337,7 +337,7 @@ button:focus-visible {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin-bottom: 8px;
+  margin-bottom: 7px;
 }
 
 .slot-index {
@@ -353,7 +353,7 @@ button:focus-visible {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  padding: 5px 9px;
+  padding: 4px 9px;
   font-size: 13px;
 }
 
@@ -364,7 +364,7 @@ button:focus-visible {
 /* Every card's uma area is the same height, however many umas it holds, so the board
    lines up in neat rows. */
 .picks {
-  --picks-height: 178px;
+  --picks-height: 118px;
   display: grid;
   grid-template-columns: 1fr;
   gap: 6px;
@@ -471,20 +471,51 @@ button:focus-visible {
 }
 
 .picks-multi .sprite {
-  width: 80px;
-  height: 80px;
+  width: 62px;
+  height: 62px;
 }
 
 .picks-3 .sprite,
 .picks-many .sprite {
-  width: 60px;
-  height: 60px;
+  width: 52px;
+  height: 52px;
+}
+
+.picks-multi .pick {
+  padding: 6px 4px 5px;
+  gap: 3px;
 }
 
 .picks-3 .pick,
 .picks-many .pick {
-  padding: 10px 3px 6px;
-  gap: 4px;
+  padding: 6px 3px 5px;
+}
+
+/* A lone pick sits beside its info rather than above it, so the art stays big while the
+   card stays short. */
+.picks:not(.picks-multi) > .pick {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: 1fr auto auto 1fr;
+  column-gap: 10px;
+  row-gap: 5px;
+  align-items: center;
+  justify-items: start;
+  padding: 6px 22px 6px 8px;
+  text-align: left;
+}
+
+.picks:not(.picks-multi) .sprite {
+  grid-row: 1 / -1;
+}
+
+.picks:not(.picks-multi) .pick-name {
+  grid-row: 2;
+}
+
+.picks:not(.picks-multi) .pick-meta {
+  grid-row: 3;
+  justify-content: flex-start;
 }
 
 .pick-name {
@@ -496,10 +527,26 @@ button:focus-visible {
 
 .picks-multi .pick-name {
   font-size: 12px;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
+  max-width: 100%;
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Outfit and grade share one line in the small tiles; the outfit gives way first. */
+.picks-multi .pick-meta {
+  flex-wrap: nowrap;
+  max-width: 100%;
+  gap: 3px;
+}
+
+.picks-multi .pick-meta > * {
+  flex-shrink: 0;
+}
+
+.picks-multi .pick-meta > .pick-variant {
+  flex-shrink: 1;
+  min-width: 0;
 }
 
 .picks-3 .pick-name,
@@ -572,18 +619,28 @@ button:focus-visible {
 
 .slot-actions {
   display: flex;
+  align-items: center;
   gap: 6px;
-  margin-top: 7px;
+  margin-top: 6px;
 }
 
 .slot-actions .btn {
-  flex: 1;
+  flex: 0 0 auto;
   justify-content: center;
+  height: 28px;
+}
+
+.slot-actions .btn:not(.btn-ghost) {
+  min-width: 72px;
+}
+
+.slot-actions .btn-ghost {
+  padding: 5px 7px;
 }
 
 .slot-status {
   height: 15px;
-  margin-top: 5px;
+  margin-top: 4px;
   font-size: 11px;
   line-height: 15px;
   overflow: hidden;
@@ -647,10 +704,10 @@ body.is-dragging * {
 
 .slot-note {
   display: block;
-  width: 100%;
+  flex: 1 1 0;
+  min-width: 0;
   height: 28px;
   text-align: left;
-  margin-top: 5px;
   padding: 0 8px;
   font-size: 12px;
   line-height: 26px;
@@ -675,6 +732,9 @@ body.is-dragging * {
 }
 
 .slot-note-inline {
+  flex: 1 1 0;
+  min-width: 0;
+  margin-top: 0;
   height: 28px;
   padding: 0 8px !important;
 }
@@ -704,7 +764,7 @@ body.is-dragging * {
   height: 18px;
   align-items: center;
   gap: 4px;
-  margin: -2px 0 7px;
+  margin: -1px 0 6px;
   font-size: 11px;
   color: var(--text-dim);
   min-width: 0;
@@ -1750,4 +1810,9 @@ body.is-dragging * {
   .modal {
     max-height: 92vh;
   }
+}
+
+/* While a note is being typed it gets the whole row. */
+.slot-actions:has(.slot-note-inline) > .btn {
+  display: none;
 }
