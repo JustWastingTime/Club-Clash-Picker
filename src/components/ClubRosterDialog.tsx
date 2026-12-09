@@ -2,12 +2,22 @@ import { useMemo, useRef, useState } from 'react';
 import { LANE_TAGS, displayName, type Catalog } from '../data/catalog';
 import { makeMember, memberKey, useClub, type ClubMember, type ClubStore } from '../state/club';
 import type { ConflictMap } from '../state/conflicts';
+import { buildLiveUrl } from '../sync/live/rooms';
+import { copyToClipboard } from '../sync/urlAdapter';
 import { Modal } from './Modal';
 import { Portrait } from './Portrait';
 import { UmaPicker } from './UmaPicker';
 
+export interface ClubLiveControls {
+  roomId: string | null;
+  start: () => Promise<void>;
+  leave: () => void;
+}
+
 interface ClubRosterDialogProps {
   club: ClubStore;
+  /** Absent when the site was built without a Supabase project. */
+  live?: ClubLiveControls;
   catalog: Catalog;
   /** Names currently on the board, to show who's already slotted in. */
   namesOnBoard: Set<string>;
@@ -16,7 +26,7 @@ interface ClubRosterDialogProps {
 
 const NO_CONFLICTS: ConflictMap = { claims: new Map(), maybes: new Map() };
 
-export function ClubRosterDialog({ club, catalog, namesOnBoard, onClose }: ClubRosterDialogProps) {
+export function ClubRosterDialog({ club, live, catalog, namesOnBoard, onClose }: ClubRosterDialogProps) {
   const members = useClub(club);
   const [query, setQuery] = useState('');
   const [favoritesFor, setFavoritesFor] = useState<string | null>(null);
@@ -60,7 +70,63 @@ export function ClubRosterDialog({ club, catalog, namesOnBoard, onClose }: ClubR
     );
   };
 
+  const [starting, setStarting] = useState(false);
+  const startLive = async () => {
+    if (!live) return;
+    setStarting(true);
+    try {
+      await live.start();
+      setMessage(null);
+    } catch {
+      setMessage("Couldn't reach the live sync server. Try again in a moment.");
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  const liveStrip = live && (
+    <div className="club-live">
+      {live.roomId ? (
+        <>
+          <span>Shared live. Send officers this link:</span>
+          <input
+            className="share-link"
+            readOnly
+            value={buildLiveUrl({ board: null, club: live.roomId })}
+            onFocus={(event) => event.currentTarget.select()}
+            aria-label="Club roster link"
+          />
+          <button
+            className="btn btn-sm"
+            onClick={() => void copyToClipboard(buildLiveUrl({ board: null, club: live.roomId }))}
+          >
+            Copy
+          </button>
+          <button
+            className="btn btn-sm btn-ghost"
+            onClick={() => {
+              if (window.confirm('Stop syncing the club roster on this device? You keep a copy here.')) {
+                live.leave();
+              }
+            }}
+          >
+            Stop syncing
+          </button>
+        </>
+      ) : (
+        <>
+          <span>Share this list with other officers so everyone edits the same roster.</span>
+          <button className="btn btn-sm" onClick={startLive} disabled={starting}>
+            {starting ? 'Starting...' : 'Share live'}
+          </button>
+        </>
+      )}
+    </div>
+  );
+
   const toolbar = (
+    <>
+    {liveStrip}
     <div className="search-row">
       <input
         className="search-input"
@@ -78,6 +144,7 @@ export function ClubRosterDialog({ club, catalog, namesOnBoard, onClose }: ClubR
         + Add member
       </button>
     </div>
+    </>
   );
 
   const footer = (
@@ -115,7 +182,11 @@ export function ClubRosterDialog({ club, catalog, namesOnBoard, onClose }: ClubR
         title={
           <>
             Club roster
-            <span className="modal-sub"> · saved on this device, kept between clashes</span>
+            <span className="modal-sub">
+              {live?.roomId
+                ? ' · shared live with other officers'
+                : ' · saved on this device, kept between clashes'}
+            </span>
           </>
         }
         onClose={favoritesFor ? () => setFavoritesFor(null) : onClose}

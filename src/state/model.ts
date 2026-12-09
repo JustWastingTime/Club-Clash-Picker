@@ -1,4 +1,4 @@
-import type { LaneTag } from '../data/catalog';
+import { LANE_TAGS, type LaneTag } from '../data/catalog';
 
 export interface Slot {
   id: string;
@@ -72,10 +72,30 @@ export function filledSlots(lanes: Lane[]): number {
 }
 
 let idCounter = 0;
+let idSeed: { seed: string; count: number } | null = null;
 
 export function newId(prefix: string): string {
+  if (idSeed) {
+    idSeed.count += 1;
+    return `${prefix}${idSeed.seed}.${idSeed.count.toString(36)}`;
+  }
   idCounter += 1;
   return `${prefix}${Date.now().toString(36)}${idCounter.toString(36)}`;
+}
+
+/**
+ * Runs `fn` with ids derived from `seed` instead of the clock. Live sync replays the same
+ * edit on every device, and an edit that adds a slot or group has to produce the same ids
+ * everywhere or later edits to that slot would miss it on the other devices.
+ */
+export function withIdSeed<T>(seed: string, fn: () => T): T {
+  const previous = idSeed;
+  idSeed = { seed, count: 0 };
+  try {
+    return fn();
+  } finally {
+    idSeed = previous;
+  }
 }
 
 export function makeSlot(): Slot {
@@ -101,4 +121,55 @@ export function cloneTeamLayout(template: Team, name: string): Team {
     name,
     template.lanes.map((lane) => makeLane(lane.name, lane.slots.length, lane.tag)),
   );
+}
+
+/**
+ * Reads a roster stored as plain JSON (live-sync snapshots), keeping its ids. Anything
+ * malformed is repaired or dropped rather than trusted, since anyone with the link can write.
+ */
+export function parseRoster(raw: unknown): Roster | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const value = raw as Record<string, unknown>;
+  const str = (v: unknown, fallback = '') => (typeof v === 'string' ? v : fallback);
+  const id = (v: unknown, prefix: string) => (typeof v === 'string' && v ? v : newId(prefix));
+  const list = (v: unknown) => (Array.isArray(v) ? v : []);
+  const obj = (v: unknown) => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {});
+
+  const teams = list(value.teams)
+    .map((rawTeam, teamIndex): Team => {
+      const team = obj(rawTeam);
+      const lanes = list(team.lanes).map((rawLane): Lane => {
+        const lane = obj(rawLane);
+        const slots = list(lane.slots).map((rawSlot): Slot => {
+          const slot = obj(rawSlot);
+          return {
+            id: id(slot.id, 's'),
+            player: str(slot.player),
+            picks: [...new Set(list(slot.picks).filter((p): p is string => typeof p === 'string'))],
+            note: str(slot.note),
+          };
+        });
+        return {
+          id: id(lane.id, 'l'),
+          name: str(lane.name, 'Group'),
+          tag: LANE_TAGS.includes(lane.tag as LaneTag) ? (lane.tag as LaneTag) : undefined,
+          slots: slots.length > 0 ? slots : [makeSlot()],
+        };
+      });
+      return { id: id(team.id, 't'), name: str(team.name, `Team ${teamIndex + 1}`), lanes };
+    })
+    .filter((team) => team.lanes.length > 0);
+  if (teams.length === 0) return null;
+
+  const settings = obj(value.settings);
+  const modes: UniqueMode[] = ['character', 'outfit', 'off'];
+  return {
+    title: str(value.title, 'Our Team'),
+    teams,
+    settings: {
+      uniqueMode: modes.includes(settings.uniqueMode as UniqueMode)
+        ? (settings.uniqueMode as UniqueMode)
+        : 'character',
+    },
+  };
 }
