@@ -155,6 +155,29 @@ function Picker({ boot, catalog }: { boot: Boot; catalog: Catalog }) {
     showLiveLinkInAddressBar({ board: boardLive.roomId, club: clubLive.roomId });
   }, [session, boardLive.roomId, clubLive.roomId]);
 
+  // A live board carries its club roster, so everyone on the board shares one roster. The
+  // first device to load a board without one attaches the roster it's already sharing, or
+  // starts sharing its own list.
+  const attachingClub = useRef(false);
+  const boardClubRoom = roster.clubRoomId;
+  useEffect(() => {
+    if (!session || !clubSession || !boardLive.roomId || boardLive.status !== 'live') return;
+    if (boardClubRoom) {
+      if (clubLive.roomId !== boardClubRoom) joinClubRoom(boardClubRoom);
+      return;
+    }
+    if (attachingClub.current) return;
+    attachingClub.current = true;
+    (clubLive.roomId ? Promise.resolve(clubLive.roomId) : clubSession.create())
+      .then((roomId) => store.dispatch({ type: 'setClubRoom', roomId }))
+      .catch(() => {
+        // Retried the next time the board reconnects.
+      })
+      .finally(() => {
+        attachingClub.current = false;
+      });
+  }, [session, store, boardLive.roomId, boardLive.status, boardClubRoom, clubLive.roomId]);
+
   const [pickerSlotId, setPickerSlotId] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [showShare, setShowShare] = useState(false);
@@ -469,6 +492,7 @@ function Picker({ boot, catalog }: { boot: Boot; catalog: Catalog }) {
             clubSession
               ? {
                   roomId: clubLive.roomId,
+                  linkedToBoard: boardLive.roomId != null && clubLive.roomId === boardClubRoom,
                   start: async () => {
                     await clubSession.create();
                   },

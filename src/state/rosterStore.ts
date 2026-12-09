@@ -17,6 +17,7 @@ export type RosterAction =
   | { type: 'replace'; roster: Roster }
   | { type: 'setTitle'; title: string }
   | { type: 'setUniqueMode'; mode: UniqueMode }
+  | { type: 'setClubRoom'; roomId: string }
   | { type: 'setPlayer'; slotId: string; player: string }
   | { type: 'setNote'; slotId: string; note: string }
   | { type: 'swapSlots'; fromSlotId: string; toSlotId: string }
@@ -83,6 +84,9 @@ export function rosterReducer(roster: Roster, action: RosterAction): Roster {
 
     case 'setTitle':
       return { ...roster, title: action.title };
+
+    case 'setClubRoom':
+      return roster.clubRoomId === action.roomId ? roster : { ...roster, clubRoomId: action.roomId };
 
     case 'setUniqueMode':
       return { ...roster, settings: { ...roster.settings, uniqueMode: action.mode } };
@@ -241,6 +245,10 @@ export function parseRosterAction(raw: unknown): RosterAction | null {
         : null;
     case 'addTeam':
       return { type: 'addTeam' };
+    case 'setClubRoom':
+      return typeof a.roomId === 'string' && /^[0-9a-f-]{36}$/i.test(a.roomId)
+        ? { type: 'setClubRoom', roomId: a.roomId }
+        : null;
     case 'setTitle':
       return has('title') ? (a as unknown as RosterAction) : null;
     case 'setPlayer':
