@@ -1315,6 +1315,284 @@ body.is-dragging * {
   color: var(--text-dim);
 }
 
+
+/* --- Club roster sidebar ------------------------------------------------- */
+
+.shell {
+  display: flex;
+  align-items: flex-start;
+  min-height: 100vh;
+}
+
+.shell > .app {
+  flex: 1;
+  min-width: 0;
+}
+
+.roster-sidebar {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  flex: 0 0 auto;
+  z-index: 20;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  transition: background 0.12s, box-shadow 0.12s;
+}
+
+.roster-sidebar-open {
+  width: 290px;
+}
+
+.roster-sidebar-accepting {
+  box-shadow: inset 0 0 0 2px var(--border-strong);
+}
+
+.roster-sidebar-drop {
+  background: var(--danger-soft);
+  box-shadow: inset 0 0 0 2px var(--danger);
+}
+
+.roster-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: 44px;
+  height: 100%;
+  padding: 14px 0;
+  background: none;
+  border: none;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.roster-rail:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.roster-rail-label {
+  writing-mode: vertical-rl;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.roster-rail-count {
+  font-size: 11px;
+  font-weight: 700;
+  min-width: 20px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  text-align: center;
+}
+
+.roster-sidebar-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+  padding: 16px 12px 12px;
+}
+
+.roster-sidebar-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.roster-sidebar-head strong {
+  margin-right: auto;
+  font-size: 15px;
+}
+
+.segmented {
+  display: flex;
+  padding: 3px;
+  gap: 3px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.segmented button {
+  flex: 1;
+  padding: 5px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  border: none;
+  border-radius: 5px;
+  background: none;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.segmented .segmented-on {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+.roster-search {
+  width: 100%;
+  padding: 6px 9px;
+  font-size: 13px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+}
+
+.roster-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 -4px;
+  padding: 0 4px;
+}
+
+.roster-empty {
+  padding: 18px 6px;
+  font-size: 13px;
+  color: var(--text-faint);
+  text-align: center;
+}
+
+.link-btn {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.roster-member {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  cursor: grab;
+  user-select: none;
+}
+
+.roster-member:hover {
+  border-color: var(--border-strong);
+}
+
+.roster-member-dragging {
+  opacity: 0.4;
+}
+
+.member-grip {
+  flex: 0 0 auto;
+  padding: 3px 2px;
+  color: var(--text-faint);
+  touch-action: none;
+}
+
+.member-grip svg {
+  fill: currentColor;
+  display: block;
+}
+
+.roster-member-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.roster-member-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.roster-member-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.roster-member-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 5px;
+}
+
+.roster-fav img,
+.roster-fav div {
+  display: block;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: top;
+  background: var(--surface-3);
+}
+
+.roster-drop-hint {
+  font-size: 12px;
+  color: var(--text-faint);
+  padding: 8px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+  text-align: center;
+}
+
+.roster-drop-hint-on {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.drag-ghost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 100;
+  pointer-events: none;
+  opacity: 0.95;
+  box-shadow: 0 14px 36px #000a;
+  border-color: var(--accent);
+}
+
+@media (max-width: 900px) {
+  .roster-sidebar-open {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: min(300px, 86vw);
+    box-shadow: 8px 0 30px #0008;
+  }
+
+  /* While a member is being dragged onto the board, get the drawer out of the way. */
+  body.is-dragging-member .roster-sidebar-open {
+    transform: translateX(-100%);
+    transition: transform 0.15s;
+  }
+
+  .shell-sidebar-open > .app {
+    margin-left: 0;
+  }
+
+  .roster-rail {
+    width: 34px;
+  }
+}
+
 /* --- Small screens -------------------------------------------------------- */
 
 @media (max-width: 640px) {
