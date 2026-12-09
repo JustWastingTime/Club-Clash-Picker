@@ -244,16 +244,29 @@ button:focus-visible {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   gap: 14px;
-  align-items: start;
+  /* Columns in a row share one height; "+ Add player" sits at the bottom of each. */
+  align-items: stretch;
 }
 
 .lane {
+  display: flex;
+  flex-direction: column;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 12px;
   min-width: 0;
 }
+
+.lane-add {
+  margin-top: auto;
+}
+
+.lane > .lane-slots {
+  margin-bottom: 8px;
+}
+
+
 
 .lane-header {
   display: flex;
@@ -299,6 +312,8 @@ button:focus-visible {
 /* --- Slot --------------------------------------------------------------- */
 
 .slot {
+  display: flex;
+  flex-direction: column;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--surface-2);
@@ -346,15 +361,62 @@ button:focus-visible {
   color: var(--text-faint);
 }
 
+/* Every card's uma area is the same height, however many umas it holds, so the board
+   lines up in neat rows. */
 .picks {
+  --picks-height: 178px;
   display: grid;
   grid-template-columns: 1fr;
   gap: 6px;
+  height: var(--picks-height);
+}
+
+.picks > .pick {
+  height: 100%;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.picks-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  font-size: 13px;
+  color: var(--text-faint);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+  background: none;
+  cursor: pointer;
+}
+
+.picks-empty:hover {
+  color: var(--text-dim);
+  border-color: var(--border-strong);
 }
 
 /* Undecided slots hold several umas, so they share the width instead of stacking. */
 .picks-multi {
-  grid-template-columns: repeat(auto-fit, minmax(82px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.picks-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+
+/* Four or more: a row of tiles that scrolls sideways rather than growing the card. */
+.picks-many {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  padding-bottom: 2px;
+}
+
+.picks-many > .pick {
+  flex: 0 0 calc((100% - 8px) / 3);
+  scroll-snap-align: start;
 }
 
 .pick {
@@ -409,8 +471,20 @@ button:focus-visible {
 }
 
 .picks-multi .sprite {
-  width: 66px;
-  height: 66px;
+  width: 80px;
+  height: 80px;
+}
+
+.picks-3 .sprite,
+.picks-many .sprite {
+  width: 60px;
+  height: 60px;
+}
+
+.picks-3 .pick,
+.picks-many .pick {
+  padding: 10px 3px 6px;
+  gap: 4px;
 }
 
 .pick-name {
@@ -422,6 +496,28 @@ button:focus-visible {
 
 .picks-multi .pick-name {
   font-size: 12px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.picks-3 .pick-name,
+.picks-many .pick-name {
+  font-size: 11px;
+}
+
+.picks-multi .pick-variant {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.picks-3 .pick-variant,
+.picks-many .pick-variant {
+  font-size: 9px;
+  padding: 1px 5px;
 }
 
 .pick-variant {
@@ -485,16 +581,22 @@ button:focus-visible {
   justify-content: center;
 }
 
-.maybe-hint {
+.slot-status {
+  height: 15px;
+  margin-top: 5px;
   font-size: 11px;
-  color: var(--maybe);
-  margin-top: 6px;
+  line-height: 15px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.conflict-hint {
-  font-size: 11px;
+.slot-status-maybe {
+  color: var(--maybe);
+}
+
+.slot-status-conflict {
   color: var(--danger);
-  margin-top: 6px;
 }
 
 /* --- Drag handle & notes ----------------------------------------------- */
@@ -546,20 +648,35 @@ body.is-dragging * {
 .slot-note {
   display: block;
   width: 100%;
+  height: 28px;
   text-align: left;
-  margin-top: 7px;
-  padding: 5px 8px;
+  margin-top: 5px;
+  padding: 0 8px;
   font-size: 12px;
+  line-height: 26px;
   color: var(--text-dim);
   background: var(--surface);
+  border: 1px solid transparent;
   border-left: 2px solid var(--accent);
   border-radius: 4px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.slot-note-empty {
+  color: var(--text-faint);
+  background: none;
+  border: 1px dashed var(--border);
 }
 
 .slot-note:hover {
   color: var(--text);
+}
+
+.slot-note-inline {
+  height: 28px;
+  padding: 0 8px !important;
 }
 
 .slot-note-input {
@@ -582,17 +699,19 @@ body.is-dragging * {
 
 .member-hint {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow: hidden;
+  height: 18px;
   align-items: center;
   gap: 4px;
-  margin: -2px 0 8px;
+  margin: -2px 0 7px;
   font-size: 11px;
   color: var(--text-dim);
   min-width: 0;
 }
 
 .member-hint-notes {
-  flex: 1 1 100%;
+  flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1525,7 +1644,18 @@ body.is-dragging * {
   white-space: nowrap;
 }
 
-.roster-member-meta {
+.roster-tag-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.roster-tag-filter .like-chip {
+  cursor: pointer;
+}
+
+.roster-member-likes,
+.roster-member-umas {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1536,8 +1666,8 @@ body.is-dragging * {
 .roster-fav img,
 .roster-fav div {
   display: block;
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
   object-fit: cover;
   object-position: top;

@@ -71,8 +71,8 @@ export function Board({
           </div>
 
           <button
-            className="btn btn-sm btn-ghost"
-            style={{ marginTop: 8, width: '100%', justifyContent: 'center' }}
+            className="btn btn-sm btn-ghost lane-add"
+            style={{ width: '100%', justifyContent: 'center' }}
             onClick={() => dispatch({ type: 'addSlot', laneId: lane.id })}
           >
             + Add player
