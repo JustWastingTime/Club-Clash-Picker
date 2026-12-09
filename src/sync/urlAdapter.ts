@@ -29,9 +29,13 @@ export function buildShareUrl(roster: Roster): string {
   return `${origin}${pathname}${HASH_PREFIX}${serializeRoster(roster)}`;
 }
 
-/** Drops the shared board out of the address bar without reloading or adding history. */
+/**
+ * Drops a shared snapshot out of the address bar without reloading or adding history.
+ * Live-room links are left alone: they stay valid however much the board changes.
+ */
 export function clearHash(): void {
-  const { origin, pathname, search } = window.location;
+  const { origin, pathname, search, hash } = window.location;
+  if (!hash.startsWith(HASH_PREFIX)) return;
   window.history.replaceState(null, '', `${origin}${pathname}${search}`);
 }
 

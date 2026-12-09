@@ -13,13 +13,58 @@ import { MAX_TEAMS, allLanes, filledSlots, totalSlots, type Roster } from './sta
 import { RosterStore, useRoster } from './state/rosterStore';
 import { LocalStorageAdapter } from './sync/localStorageAdapter';
 import { clearHash, readRosterFromHash } from './sync/urlAdapter';
+import { LiveBar } from './components/LiveBar';
+import { liveSyncEnabled } from './sync/live/config';
+import {
+  BOARD_ROOM_KEY,
+  CLUB_ROOM_KEY,
+  boardSpec,
+  clubSpec,
+  readLiveLink,
+  showLiveLinkInAddressBar,
+} from './sync/live/rooms';
+import { LiveSession, useSession } from './sync/live/session';
+import type { ClubMember } from './state/club';
+import type { RosterAction } from './state/rosterStore';
 
 const localAdapter = new LocalStorageAdapter();
 const clubStore = new ClubStore();
+const clubSession = liveSyncEnabled ? new LiveSession(clubSpec, clubStore, CLUB_ROOM_KEY) : null;
+const CLUB_BACKUP_KEY = 'ccp.club.backup';
+
+/**
+ * Joins a shared club roster. The first time a device joins one, its own list (if it has
+ * one) can be added to the shared list; otherwise it is kept aside as a backup.
+ */
+function joinClubRoom(roomId: string) {
+  if (!clubSession || clubSession.roomId === roomId) return;
+  const local = clubStore.getState().filter((member) => member.name.trim());
+  const firstVisit = clubSession.savedRoomId() !== roomId;
+  let toMerge: ClubMember[] = [];
+  if (firstVisit && local.length > 0) {
+    try {
+      localStorage.setItem(CLUB_BACKUP_KEY, JSON.stringify(local));
+    } catch {
+      // Best effort only.
+    }
+    if (
+      window.confirm(
+        `You're joining a shared club roster. Add the ${local.length} ${local.length === 1 ? 'member' : 'members'} from your own list on this device to it?\n\nOK adds them. Cancel uses the shared list as it is.`,
+      )
+    ) {
+      toMerge = local;
+    }
+  }
+  clubSession.join(roomId, () => {
+    if (toMerge.length > 0) clubStore.dispatch({ type: 'merge', members: toMerge });
+  });
+}
 const MEMBER_LIST_ID = 'club-member-names';
 
 interface Boot {
   store: RosterStore;
+  /** Live-room connection for the board; null when the site has no Supabase project. */
+  session: LiveSession<Roster, RosterAction> | null;
   catalog: Catalog;
   catalogSource: CatalogLoad['source'];
   /** True when the board came from someone else's share link rather than local autosave. */
@@ -46,8 +91,10 @@ function useBoot() {
         });
         if (cancelled) return;
         setCatalog(load.catalog);
+        const store = new RosterStore(initial ?? defaultRoster());
         setBoot({
-          store: new RosterStore(initial ?? defaultRoster()),
+          store,
+          session: liveSyncEnabled ? new LiveSession(boardSpec, store, BOARD_ROOM_KEY) : null,
           catalog: load.catalog,
           catalogSource: load.source,
           fromShareLink: shared != null,
@@ -84,8 +131,29 @@ export function App() {
 }
 
 function Picker({ boot, catalog }: { boot: Boot; catalog: Catalog }) {
-  const { store } = boot;
+  const { store, session } = boot;
   const roster = useRoster(store);
+  const boardLive = useSession(session);
+  const clubLive = useSession(clubSession);
+
+  // Rejoin live rooms: the ones in the link that was opened, otherwise the ones this device
+  // was in last time. Opening a snapshot link means working on that snapshot locally.
+  useEffect(() => {
+    if (!session) return;
+    const link = readLiveLink();
+    if (boot.fromShareLink) session.leave();
+    else {
+      const board = link?.board ?? session.savedRoomId();
+      if (board) session.join(board);
+    }
+    const club = link?.club ?? clubSession?.savedRoomId();
+    if (club) joinClubRoom(club);
+  }, [session, boot.fromShareLink]);
+
+  useEffect(() => {
+    if (!session) return;
+    showLiveLinkInAddressBar({ board: boardLive.roomId, club: clubLive.roomId });
+  }, [session, boardLive.roomId, clubLive.roomId]);
 
   const [pickerSlotId, setPickerSlotId] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
@@ -102,15 +170,23 @@ function Picker({ boot, catalog }: { boot: Boot; catalog: Catalog }) {
   // the hash, which never remounts anything, so the new board has to be picked up here.
   useEffect(() => {
     const onHashChange = () => {
+      const link = session ? readLiveLink() : null;
+      if (link) {
+        if (link.board) session?.join(link.board);
+        if (link.club) joinClubRoom(link.club);
+        return;
+      }
       const shared = readRosterFromHash();
       if (!shared) return;
+      // Leave first, or the snapshot would replace the live board for everyone.
+      session?.leave();
       baselineRoster.current = shared;
       store.dispatch({ type: 'replace', roster: shared });
       setSharedBannerOpen(true);
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
-  }, [store]);
+  }, [store, session]);
 
   // Once the board has been edited it is no longer the board that was shared, and leaving
   // the stale link in the address bar would silently discard those edits on reload.
@@ -171,11 +247,22 @@ function Picker({ boot, catalog }: { boot: Boot; catalog: Catalog }) {
   );
 
   const startFresh = useCallback(() => {
-    if (!window.confirm('Clear this board and start a new one?')) return;
+    if (session?.roomId) {
+      if (
+        !window.confirm(
+          'Start a new board on this device? This stops syncing the live board here; it stays as it is for everyone else.',
+        )
+      ) {
+        return;
+      }
+      session.leave();
+    } else if (!window.confirm('Clear this board and start a new one?')) {
+      return;
+    }
     clearHash();
     setSharedBannerOpen(false);
     dispatch({ type: 'replace', roster: defaultRoster() });
-  }, [dispatch]);
+  }, [dispatch, session]);
 
   const openSlot = useMemo(() => {
     if (!pickerSlotId) return null;
@@ -226,6 +313,8 @@ function Picker({ boot, catalog }: { boot: Boot; catalog: Catalog }) {
           </button>
         </div>
       </header>
+
+      <LiveBar board={boardLive} club={clubLive} onLeaveBoard={() => session?.leave()} />
 
       {sharedBannerOpen && (
         <div className="notice notice-info">
@@ -376,13 +465,43 @@ function Picker({ boot, catalog }: { boot: Boot; catalog: Catalog }) {
       {showClub && (
         <ClubRosterDialog
           club={clubStore}
+          live={
+            clubSession
+              ? {
+                  roomId: clubLive.roomId,
+                  start: async () => {
+                    await clubSession.create();
+                  },
+                  leave: () => clubSession.leave(),
+                }
+              : undefined
+          }
           catalog={catalog}
           namesOnBoard={namesOnBoard}
           onClose={() => setShowClub(false)}
         />
       )}
 
-      {showShare && <ShareDialog roster={roster} onClose={() => setShowShare(false)} />}
+      {showShare && (
+        <ShareDialog
+          roster={roster}
+          live={
+            session
+              ? {
+                  boardRoomId: boardLive.roomId,
+                  clubRoomId: clubLive.roomId,
+                  start: async () => {
+                    clearHash();
+                    setSharedBannerOpen(false);
+                    await session.create();
+                  },
+                  leave: () => session.leave(),
+                }
+              : undefined
+          }
+          onClose={() => setShowShare(false)}
+        />
+      )}
     </div>
   );
 }

@@ -1,6 +1,7 @@
-import { useSyncExternalStore } from 'react';
+import { ReducerStore, useStore } from './store';
 import {
   MAX_TEAMS,
+  parseRoster,
   cloneTeamLayout,
   makeLane,
   makeSlot,
@@ -9,7 +10,7 @@ import {
   type Slot,
   type Team,
 } from './model';
-import type { LaneTag } from '../data/catalog';
+import { LANE_TAGS, type LaneTag } from '../data/catalog';
 import type { UniqueMode } from './model';
 
 export type RosterAction =
@@ -197,33 +198,99 @@ export function rosterReducer(roster: Roster, action: RosterAction): Roster {
   }
 }
 
-/**
- * Single owner of the roster. Every mutation goes through `dispatch`, which is what lets a
- * future real-time adapter observe and broadcast changes without the UI knowing about it.
- */
-export class RosterStore {
-  private roster: Roster;
-  private listeners = new Set<() => void>();
-
+/** The roster's store. Every mutation goes through `dispatch`, so live sync can take it over. */
+export class RosterStore extends ReducerStore<Roster, RosterAction> {
   constructor(initial: Roster) {
-    this.roster = initial;
+    super(initial, rosterReducer);
   }
-
-  getState = (): Roster => this.roster;
-
-  subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  };
-
-  dispatch = (action: RosterAction): void => {
-    const next = rosterReducer(this.roster, action);
-    if (next === this.roster) return;
-    this.roster = next;
-    for (const listener of this.listeners) listener();
-  };
 }
 
 export function useRoster(store: RosterStore): Roster {
-  return useSyncExternalStore(store.subscribe, store.getState, store.getState);
+  return useStore(store);
+}
+
+/**
+ * Checks an edit that arrived from another device. Anyone with a live link can write to the
+ * room, so a malformed action is dropped instead of being fed to the reducer.
+ */
+export function parseRosterAction(raw: unknown): RosterAction | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const a = raw as Record<string, unknown>;
+  const isStr = (key: string) => typeof a[key] === 'string';
+  const has = (...keys: string[]) => keys.every(isStr);
+  switch (a.type) {
+    case 'replace': {
+      const roster = parseRoster(a.roster);
+      return roster ? { type: 'replace', roster } : null;
+    }
+    case 'setUniqueMode':
+      return ['character', 'outfit', 'off'].includes(a.mode as string)
+        ? (a as unknown as RosterAction)
+        : null;
+    case 'setLaneTag':
+      return isStr('laneId') && (a.tag === undefined || LANE_TAGS.includes(a.tag as LaneTag))
+        ? { type: 'setLaneTag', laneId: a.laneId as string, tag: a.tag as LaneTag | undefined }
+        : null;
+    case 'setPicks':
+      return isStr('slotId') && Array.isArray(a.cardIds) && a.cardIds.every((id) => typeof id === 'string')
+        ? (a as unknown as RosterAction)
+        : null;
+    case 'setLaneSlotCount':
+      return isStr('laneId') && typeof a.count === 'number' && Number.isFinite(a.count)
+        ? (a as unknown as RosterAction)
+        : null;
+    case 'addTeam':
+      return { type: 'addTeam' };
+    case 'setTitle':
+      return has('title') ? (a as unknown as RosterAction) : null;
+    case 'setPlayer':
+      return has('slotId', 'player') ? (a as unknown as RosterAction) : null;
+    case 'setNote':
+      return has('slotId', 'note') ? (a as unknown as RosterAction) : null;
+    case 'swapSlots':
+      return has('fromSlotId', 'toSlotId') ? (a as unknown as RosterAction) : null;
+    case 'removeTeam':
+    case 'addLane':
+      return has('teamId') ? (a as unknown as RosterAction) : null;
+    case 'setTeamName':
+      return has('teamId', 'name') ? (a as unknown as RosterAction) : null;
+    case 'addPick':
+    case 'removePick':
+      return has('slotId', 'cardId') ? (a as unknown as RosterAction) : null;
+    case 'clearSlot':
+      return has('slotId') ? (a as unknown as RosterAction) : null;
+    case 'setLaneName':
+      return has('laneId', 'name') ? (a as unknown as RosterAction) : null;
+    case 'removeLane':
+      return has('teamId', 'laneId') ? (a as unknown as RosterAction) : null;
+    case 'addSlot':
+      return has('laneId') ? (a as unknown as RosterAction) : null;
+    case 'removeSlot':
+      return has('laneId', 'slotId') ? (a as unknown as RosterAction) : null;
+    default:
+      return null;
+  }
+}
+
+/**
+ * Two edits that can be folded into one while the first is still waiting to be sent, so
+ * typing a name sends the finished word rather than one request per keystroke.
+ */
+export function mergeRosterActions(previous: RosterAction, next: RosterAction): RosterAction | null {
+  if (previous.type !== next.type) return null;
+  switch (next.type) {
+    case 'setTitle':
+      return next;
+    case 'setPlayer':
+    case 'setNote':
+    case 'setPicks':
+      return (previous as typeof next).slotId === next.slotId ? next : null;
+    case 'setTeamName':
+      return (previous as typeof next).teamId === next.teamId ? next : null;
+    case 'setLaneName':
+    case 'setLaneSlotCount':
+      return (previous as typeof next).laneId === next.laneId ? next : null;
+    default:
+      return null;
+  }
 }

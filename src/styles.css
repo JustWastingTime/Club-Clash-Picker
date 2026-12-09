@@ -1202,6 +1202,112 @@ body.is-dragging * {
   margin-top: 7px;
 }
 
+/* --- Live sync ------------------------------------------------------------ */
+
+.live-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  align-items: center;
+  padding: 8px 14px;
+  margin-bottom: 14px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+.live-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.live-item strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.live-hint {
+  margin-left: auto;
+  color: var(--text-faint);
+}
+
+.live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-faint);
+  flex: none;
+}
+
+.live-dot-on {
+  background: var(--locked);
+  box-shadow: 0 0 0 3px var(--locked-soft);
+}
+
+.live-dot-off {
+  background: var(--maybe);
+}
+
+.share-section + .share-section {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+
+.share-section h3 {
+  margin: 0 0 6px;
+  font-size: 15px;
+}
+
+.share-section p {
+  margin: 0 0 10px;
+  color: var(--text-dim);
+  font-size: 14px;
+}
+
+.share-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.share-row .share-link {
+  flex: 1;
+  min-width: 0;
+}
+
+.share-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.share-error {
+  color: var(--danger);
+  font-size: 13px;
+  margin-top: 8px;
+}
+
+.club-live {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+.club-live .share-link {
+  flex: 1;
+  min-width: 200px;
+}
+
 .loading {
   display: grid;
   place-items: center;
