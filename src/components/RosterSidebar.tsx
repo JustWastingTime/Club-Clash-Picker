@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { displayName, type Catalog } from '../data/catalog';
+import { LANE_TAGS, displayName, type Catalog, type LaneTag } from '../data/catalog';
 import { memberKey, type ClubMember } from '../state/club';
 import { Portrait } from './Portrait';
 import type { SlotDrag } from './useSlotDrag';
@@ -40,6 +40,11 @@ export function RosterSidebar({
 }: RosterSidebarProps) {
   const [filter, setFilterState] = useState<Filter>(loadFilter);
   const [query, setQuery] = useState('');
+  const [tags, setTags] = useState<LaneTag[]>([]);
+  const toggleTag = (tag: LaneTag) =>
+    setTags((current) =>
+      current.includes(tag) ? current.filter((t) => t !== tag) : [...current, tag],
+    );
 
   const setFilter = (next: Filter) => {
     setFilterState(next);
@@ -57,14 +62,11 @@ export function RosterSidebar({
     const needle = query.trim().toLowerCase();
     return named
       .filter((member) => filter === 'all' || !placements.has(memberKey(member.name)))
-      .filter(
-        (member) =>
-          !needle ||
-          member.name.toLowerCase().includes(needle) ||
-          member.likes.some((tag) => tag.toLowerCase() === needle),
-      )
+      // Picking several distances shows anyone who likes any of them.
+      .filter((member) => tags.length === 0 || tags.some((tag) => member.likes.includes(tag)))
+      .filter((member) => !needle || member.name.toLowerCase().includes(needle))
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [named, filter, placements, query]);
+  }, [named, filter, placements, query, tags]);
 
   const className = [
     'roster-sidebar',
@@ -119,10 +121,26 @@ export function RosterSidebar({
           </button>
         </div>
 
+        <div className="roster-tag-filter" role="group" aria-label="Filter by distance">
+          {LANE_TAGS.map((tag) => {
+            const active = tags.includes(tag);
+            return (
+              <button
+                key={tag}
+                className={active ? 'like-chip like-chip-on' : 'like-chip like-chip-off'}
+                aria-pressed={active}
+                onClick={() => toggleTag(tag)}
+              >
+                {tag}
+              </button>
+            );
+          })}
+        </div>
+
         {named.length > 6 && (
           <input
             className="roster-search"
-            placeholder="Search name or category"
+            placeholder="Search name"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
@@ -138,7 +156,9 @@ export function RosterSidebar({
             </div>
           ) : visible.length === 0 ? (
             <div className="roster-empty">
-              {filter === 'unplaced' && !query ? 'Everyone is in a team.' : 'Nobody matches.'}
+              {filter === 'unplaced' && !query && tags.length === 0
+                ? 'Everyone is in a team.'
+                : 'Nobody matches.'}
             </div>
           ) : (
             visible.map((member) => (
@@ -195,8 +215,7 @@ function SidebarMember({
 }: SidebarMemberProps) {
   const favorites = member.favorites
     .map((cardId) => catalog.byCardId.get(cardId))
-    .filter((card) => card != null)
-    .slice(0, 4);
+    .filter((card) => card != null);
 
   return (
     <div
@@ -221,13 +240,17 @@ function SidebarMember({
             <span className="on-board-pill">{multiTeam ? teams.join(', ') : 'On board'}</span>
           )}
         </div>
-        {(member.likes.length > 0 || favorites.length > 0) && (
-          <div className="roster-member-meta">
+        {member.likes.length > 0 && (
+          <div className="roster-member-likes">
             {member.likes.map((tag) => (
               <span key={tag} className="like-chip">
                 {tag}
               </span>
             ))}
+          </div>
+        )}
+        {favorites.length > 0 && (
+          <div className="roster-member-umas">
             {favorites.map((card) => (
               <span key={card.cardId} className="roster-fav" title={displayName(card)}>
                 <Portrait card={card} />

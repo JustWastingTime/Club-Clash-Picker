@@ -97,21 +97,32 @@ export function SlotCard({
         )}
       </div>
 
-      {member && (member.likes.length > 0 || member.notes) && (
-        <div className="member-hint" title={member.notes || undefined}>
-          {member.likes.map((tag) => (
-            <span key={tag} className={tag === laneTag ? 'like-chip like-chip-match' : 'like-chip'}>
-              {tag}
-            </span>
-          ))}
-          {member.notes && <span className="member-hint-notes">{member.notes}</span>}
-        </div>
-      )}
+      {/* Always rendered, even when empty, so every card on the board lines up. */}
+      <div className="member-hint" title={member?.notes || undefined}>
+        {member?.likes.map((tag) => (
+          <span key={tag} className={tag === laneTag ? 'like-chip like-chip-match' : 'like-chip'}>
+            {tag}
+          </span>
+        ))}
+        {member?.notes && <span className="member-hint-notes">{member.notes}</span>}
+      </div>
 
       {cards.length === 0 ? (
-        <div className="slot-empty">No uma picked</div>
+        <button className="picks picks-empty" onClick={onOpenPicker}>
+          No uma picked
+        </button>
       ) : (
-        <div className={cards.length > 1 ? 'picks picks-multi' : 'picks'}>
+        <div
+          className={
+            cards.length > 3
+              ? 'picks picks-multi picks-many'
+              : cards.length === 3
+                ? 'picks picks-multi picks-3'
+                : cards.length === 2
+                  ? 'picks picks-multi'
+                  : 'picks'
+          }
+        >
           {cards.map((card) => {
             const status = statusFor(conflicts, card.cardId, slot.id);
             const conflicted = status.kind === 'taken';
@@ -152,41 +163,55 @@ export function SlotCard({
         </div>
       )}
 
-      {tentative && contestedCount === 0 && takenCount === 0 && (
-        <div className="maybe-hint">Undecided — {cards.length} options listed</div>
-      )}
-      {tentative && contestedCount > 0 && (
-        <div className="maybe-hint">
-          {contestedCount === 1 ? 'One option is' : `${contestedCount} options are`} also on
-          someone else's maybe list
-        </div>
-      )}
-      {tentative && takenCount > 0 && (
-        <div className="conflict-hint">
-          {takenCount === 1 ? 'One option has' : `${takenCount} options have`} been locked in by
-          someone else
-        </div>
-      )}
-      {hasIssue && <div className="conflict-hint">Clashes with another locked-in pick</div>}
+      {/* One line, always present, so a warning never makes a card taller than its neighbours. */}
+      {(() => {
+        const status = hasIssue
+          ? { kind: 'conflict', text: 'Clashes with another locked-in pick' }
+          : tentative && takenCount > 0
+            ? {
+                kind: 'conflict',
+                text: `${takenCount === 1 ? '1 option' : `${takenCount} options`} locked in by someone else`,
+              }
+            : tentative && contestedCount > 0
+              ? {
+                  kind: 'maybe',
+                  text: `${contestedCount === 1 ? '1 option' : `${contestedCount} options`} also on someone else's maybes`,
+                }
+              : tentative
+                ? { kind: 'maybe', text: `Undecided: ${cards.length} options` }
+                : null;
+        return (
+          <div
+            className={status ? `slot-status slot-status-${status.kind}` : 'slot-status'}
+            title={status?.text}
+          >
+            {status?.text}
+          </div>
+        );
+      })()}
 
       {editingNote ? (
-        <textarea
-          className="slot-note-input"
+        <input
+          className="slot-note-input slot-note-inline"
           value={slot.note}
           placeholder="Note for this clash"
-          rows={2}
           autoFocus
           onChange={(event) =>
             dispatch({ type: 'setNote', slotId: slot.id, note: event.target.value })
           }
           onBlur={() => setEditingNote(false)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' || event.key === 'Escape') event.currentTarget.blur();
+          }}
         />
       ) : (
-        slot.note && (
-          <button className="slot-note" onClick={() => setEditingNote(true)} title="Edit note">
-            {slot.note}
-          </button>
-        )
+        <button
+          className={slot.note ? 'slot-note' : 'slot-note slot-note-empty'}
+          onClick={() => setEditingNote(true)}
+          title={slot.note || 'Add a note'}
+        >
+          {slot.note || '+ Note'}
+        </button>
       )}
 
       <div className="slot-actions">
@@ -199,15 +224,6 @@ export function SlotCard({
             onClick={() => dispatch({ type: 'setPicks', slotId: slot.id, cardIds: [] })}
           >
             Clear
-          </button>
-        )}
-        {!slot.note && !editingNote && (
-          <button
-            className="btn btn-sm btn-ghost btn-note"
-            onClick={() => setEditingNote(true)}
-            title="Add a note"
-          >
-            Note
           </button>
         )}
       </div>
