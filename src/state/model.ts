@@ -6,6 +6,8 @@ export interface Slot {
   player: string;
   /** Card ids. Exactly one means the pick is locked in; several mean "maybe one of these". */
   picks: string[];
+  /** Free-text note about this player for this clash (strategy, availability, ...). */
+  note: string;
 }
 
 export interface Lane {
@@ -28,11 +30,23 @@ export interface Settings {
   uniqueMode: UniqueMode;
 }
 
+/**
+ * One independent board. Unique-uma rules apply within a team only, so Team 2 can run the
+ * same umas as Team 1 without either flagging a clash.
+ */
+export interface Team {
+  id: string;
+  name: string;
+  lanes: Lane[];
+}
+
 export interface Roster {
   title: string;
-  lanes: Lane[];
+  teams: Team[];
   settings: Settings;
 }
+
+export const MAX_TEAMS = 4;
 
 export function isLockedIn(slot: Slot): boolean {
   return slot.picks.length === 1;
@@ -42,12 +56,16 @@ export function isTentative(slot: Slot): boolean {
   return slot.picks.length > 1;
 }
 
-export function totalSlots(roster: Roster): number {
-  return roster.lanes.reduce((sum, lane) => sum + lane.slots.length, 0);
+export function allLanes(roster: Roster): Lane[] {
+  return roster.teams.flatMap((team) => team.lanes);
 }
 
-export function filledSlots(roster: Roster): number {
-  return roster.lanes.reduce(
+export function totalSlots(lanes: Lane[]): number {
+  return lanes.reduce((sum, lane) => sum + lane.slots.length, 0);
+}
+
+export function filledSlots(lanes: Lane[]): number {
+  return lanes.reduce(
     (sum, lane) => sum + lane.slots.filter((slot) => slot.picks.length > 0).length,
     0,
   );
@@ -61,7 +79,7 @@ export function newId(prefix: string): string {
 }
 
 export function makeSlot(): Slot {
-  return { id: newId('s'), player: '', picks: [] };
+  return { id: newId('s'), player: '', picks: [], note: '' };
 }
 
 export function makeLane(name: string, slotCount: number, tag?: LaneTag): Lane {
@@ -71,4 +89,16 @@ export function makeLane(name: string, slotCount: number, tag?: LaneTag): Lane {
     tag,
     slots: Array.from({ length: slotCount }, makeSlot),
   };
+}
+
+export function makeTeam(name: string, lanes: Lane[]): Team {
+  return { id: newId('t'), name, lanes };
+}
+
+/** An empty team with the same groups, categories and slot counts as `template`. */
+export function cloneTeamLayout(template: Team, name: string): Team {
+  return makeTeam(
+    name,
+    template.lanes.map((lane) => makeLane(lane.name, lane.slots.length, lane.tag)),
+  );
 }

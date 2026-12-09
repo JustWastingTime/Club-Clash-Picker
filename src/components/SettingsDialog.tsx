@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { LANE_TAGS, type LaneTag } from '../data/catalog';
 import { PRESETS, rosterFromPreset } from '../config/presets';
-import { totalSlots, type Roster, type UniqueMode } from '../state/model';
+import { allLanes, totalSlots, type Roster, type UniqueMode } from '../state/model';
 import type { RosterAction } from '../state/rosterStore';
 import { Modal } from './Modal';
 
@@ -35,7 +35,7 @@ export function SettingsDialog({ roster, dispatch, onClose }: SettingsDialogProp
   const applyPreset = (presetId: string) => {
     const preset = PRESETS.find((candidate) => candidate.id === presetId);
     if (!preset) return;
-    const filled = roster.lanes.some((lane) =>
+    const filled = allLanes(roster).some((lane) =>
       lane.slots.some((slot) => slot.picks.length > 0 || slot.player.trim()),
     );
     if (
@@ -47,7 +47,11 @@ export function SettingsDialog({ roster, dispatch, onClose }: SettingsDialogProp
     dispatch({
       type: 'replace',
       roster: {
-        ...rosterFromPreset(preset, roster.title),
+        ...rosterFromPreset(
+          preset,
+          roster.title,
+          roster.teams.map((team) => team.name),
+        ),
         settings: roster.settings,
       },
     });
@@ -61,8 +65,9 @@ export function SettingsDialog({ roster, dispatch, onClose }: SettingsDialogProp
       footer={
         <>
           <span style={{ fontSize: 13, color: 'var(--text-dim)' }}>
-            {totalSlots(roster)} slots across {roster.lanes.length}{' '}
-            {roster.lanes.length === 1 ? 'group' : 'groups'}
+            {totalSlots(allLanes(roster))} slots across {allLanes(roster).length}{' '}
+            {allLanes(roster).length === 1 ? 'group' : 'groups'}
+            {roster.teams.length > 1 && ` in ${roster.teams.length} teams`}
           </span>
           <button className="btn btn-primary" style={{ marginLeft: 'auto' }} onClick={onClose}>
             Done
@@ -99,82 +104,89 @@ export function SettingsDialog({ roster, dispatch, onClose }: SettingsDialogProp
         </div>
       </div>
 
-      <div className="field">
-        <span className="field-label">Groups</span>
-        <div className="lane-editor">
-          {roster.lanes.map((lane) => (
-            <div className="lane-row" key={lane.id}>
-              <input
-                type="text"
-                value={lane.name}
-                onChange={(event) =>
-                  dispatch({ type: 'setLaneName', laneId: lane.id, name: event.target.value })
-                }
-                aria-label="Group name"
-              />
-              <select
-                value={lane.tag ?? ''}
-                onChange={(event) =>
-                  dispatch({
-                    type: 'setLaneTag',
-                    laneId: lane.id,
-                    tag: (event.target.value || undefined) as LaneTag | undefined,
-                  })
-                }
-                aria-label="Race category"
-              >
-                <option value="">No category</option>
-                {LANE_TAGS.map((tag) => (
-                  <option key={tag} value={tag}>
-                    {tag}
-                  </option>
-                ))}
-              </select>
-              <div className="count-control">
-                <button
-                  onClick={() =>
+      {roster.teams.map((team) => (
+        <div className="field" key={team.id}>
+          <span className="field-label">
+            {roster.teams.length > 1 ? `${team.name || 'Team'} groups` : 'Groups'}
+          </span>
+          <div className="lane-editor">
+            {team.lanes.map((lane) => (
+              <div className="lane-row" key={lane.id}>
+                <input
+                  type="text"
+                  value={lane.name}
+                  onChange={(event) =>
+                    dispatch({ type: 'setLaneName', laneId: lane.id, name: event.target.value })
+                  }
+                  aria-label="Group name"
+                />
+                <select
+                  value={lane.tag ?? ''}
+                  onChange={(event) =>
                     dispatch({
-                      type: 'setLaneSlotCount',
+                      type: 'setLaneTag',
                       laneId: lane.id,
-                      count: lane.slots.length - 1,
+                      tag: (event.target.value || undefined) as LaneTag | undefined,
                     })
                   }
-                  disabled={lane.slots.length <= 1}
-                  aria-label="Remove a slot"
+                  aria-label="Race category"
                 >
-                  &minus;
-                </button>
-                <span className="count-value">{lane.slots.length}</span>
+                  <option value="">No category</option>
+                  {LANE_TAGS.map((tag) => (
+                    <option key={tag} value={tag}>
+                      {tag}
+                    </option>
+                  ))}
+                </select>
+                <div className="count-control">
+                  <button
+                    onClick={() =>
+                      dispatch({
+                        type: 'setLaneSlotCount',
+                        laneId: lane.id,
+                        count: lane.slots.length - 1,
+                      })
+                    }
+                    disabled={lane.slots.length <= 1}
+                    aria-label="Remove a slot"
+                  >
+                    &minus;
+                  </button>
+                  <span className="count-value">{lane.slots.length}</span>
+                  <button
+                    onClick={() =>
+                      dispatch({
+                        type: 'setLaneSlotCount',
+                        laneId: lane.id,
+                        count: lane.slots.length + 1,
+                      })
+                    }
+                    aria-label="Add a slot"
+                  >
+                    +
+                  </button>
+                </div>
                 <button
-                  onClick={() =>
-                    dispatch({
-                      type: 'setLaneSlotCount',
-                      laneId: lane.id,
-                      count: lane.slots.length + 1,
-                    })
-                  }
-                  aria-label="Add a slot"
+                  className="btn btn-sm btn-ghost btn-danger"
+                  onClick={() => dispatch({ type: 'removeLane', teamId: team.id, laneId: lane.id })}
+                  disabled={team.lanes.length <= 1}
                 >
-                  +
+                  Delete
                 </button>
               </div>
-              <button
-                className="btn btn-sm btn-ghost btn-danger"
-                onClick={() => dispatch({ type: 'removeLane', laneId: lane.id })}
-                disabled={roster.lanes.length <= 1}
-              >
-                Delete
-              </button>
-            </div>
-          ))}
+            ))}
+          </div>
+          <button
+            className="btn btn-sm"
+            style={{ marginTop: 8 }}
+            onClick={() => dispatch({ type: 'addLane', teamId: team.id })}
+          >
+            + Add group
+          </button>
         </div>
-        <button
-          className="btn btn-sm"
-          style={{ marginTop: 8 }}
-          onClick={() => dispatch({ type: 'addLane' })}
-        >
-          + Add group
-        </button>
+      ))}
+
+      <div className="field">
         <p className="field-help">
           A category makes each slot show that uma's aptitude grade for the distance. It's a hint
           only and never blocks a pick.

@@ -1,17 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Board } from './components/Board';
+import { ClubRosterDialog } from './components/ClubRosterDialog';
+import { useSlotDrag } from './components/useSlotDrag';
 import { SettingsDialog } from './components/SettingsDialog';
 import { ShareDialog } from './components/ShareDialog';
 import { UmaPicker } from './components/UmaPicker';
 import { defaultRoster } from './config/presets';
 import { loadCatalog, type Catalog, type CatalogLoad } from './data/catalog';
-import { boardIssues, buildConflictMap } from './state/conflicts';
-import { filledSlots, totalSlots, type Roster } from './state/model';
+import { ClubStore, indexMembers, memberKey, useClub } from './state/club';
+import { boardIssues, buildConflictMap, type BoardIssue, type ConflictMap } from './state/conflicts';
+import { MAX_TEAMS, allLanes, filledSlots, totalSlots, type Roster } from './state/model';
 import { RosterStore, useRoster } from './state/rosterStore';
 import { LocalStorageAdapter } from './sync/localStorageAdapter';
 import { clearHash, readRosterFromHash } from './sync/urlAdapter';
 
 const localAdapter = new LocalStorageAdapter();
+const clubStore = new ClubStore();
+const MEMBER_LIST_ID = 'club-member-names';
 
 interface Boot {
   store: RosterStore;
@@ -85,6 +90,9 @@ function Picker({ boot, catalog }: { boot: Boot; catalog: Catalog }) {
   const [pickerSlotId, setPickerSlotId] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [showShare, setShowShare] = useState(false);
+  const [showClub, setShowClub] = useState(false);
+  const members = useClub(clubStore);
+  const membersByName = useMemo(() => indexMembers(members), [members]);
   const [sharedBannerOpen, setSharedBannerOpen] = useState(boot.fromShareLink);
 
   // The board this session started from, so the first real edit can be detected.
@@ -118,14 +126,49 @@ function Picker({ boot, catalog }: { boot: Boot; catalog: Catalog }) {
     return () => window.clearTimeout(saveTimer.current);
   }, [roster]);
 
-  const conflicts = useMemo(() => buildConflictMap(roster, catalog), [roster, catalog]);
-  const issues = useMemo(
-    () => boardIssues(roster, catalog, conflicts),
-    [roster, catalog, conflicts],
-  );
+  // Each team is its own board: uniques are only enforced within a team.
+  const conflictsByTeam = useMemo(() => {
+    const map = new Map<string, ConflictMap>();
+    for (const team of roster.teams) {
+      map.set(team.id, buildConflictMap(team, roster.settings, catalog));
+    }
+    return map;
+  }, [roster, catalog]);
+
+  const issuesByTeam = useMemo(() => {
+    const map = new Map<string, BoardIssue[]>();
+    for (const team of roster.teams) {
+      const conflicts = conflictsByTeam.get(team.id)!;
+      map.set(team.id, boardIssues(team, roster.settings, catalog, conflicts));
+    }
+    return map;
+  }, [roster, catalog, conflictsByTeam]);
+
+  const issues = useMemo(() => {
+    const multiTeam = roster.teams.length > 1;
+    return roster.teams.flatMap((team) =>
+      (issuesByTeam.get(team.id) ?? []).map((issue) =>
+        multiTeam ? { ...issue, message: `${team.name}: ${issue.message}` } : issue,
+      ),
+    );
+  }, [roster.teams, issuesByTeam]);
   const issueSlotIds = useMemo(() => new Set(issues.map((issue) => issue.slotId)), [issues]);
 
+  const namesOnBoard = useMemo(
+    () =>
+      new Set(
+        allLanes(roster)
+          .flatMap((lane) => lane.slots.map((slot) => memberKey(slot.player)))
+          .filter(Boolean),
+      ),
+    [roster],
+  );
+
   const dispatch = store.dispatch;
+
+  const drag = useSlotDrag((fromSlotId, toSlotId) =>
+    dispatch({ type: 'swapSlots', fromSlotId, toSlotId }),
+  );
 
   const startFresh = useCallback(() => {
     if (!window.confirm('Clear this board and start a new one?')) return;
@@ -136,9 +179,11 @@ function Picker({ boot, catalog }: { boot: Boot; catalog: Catalog }) {
 
   const openSlot = useMemo(() => {
     if (!pickerSlotId) return null;
-    for (const lane of roster.lanes) {
-      const index = lane.slots.findIndex((slot) => slot.id === pickerSlotId);
-      if (index >= 0) return { lane, slot: lane.slots[index], index };
+    for (const team of roster.teams) {
+      for (const lane of team.lanes) {
+        const index = lane.slots.findIndex((slot) => slot.id === pickerSlotId);
+        if (index >= 0) return { team, lane, slot: lane.slots[index], index };
+      }
     }
     return null;
   }, [pickerSlotId, roster]);
@@ -148,8 +193,10 @@ function Picker({ boot, catalog }: { boot: Boot; catalog: Catalog }) {
     if (pickerSlotId && !openSlot) setPickerSlotId(null);
   }, [pickerSlotId, openSlot]);
 
-  const filled = filledSlots(roster);
-  const total = totalSlots(roster);
+  const lanes = allLanes(roster);
+  const filled = filledSlots(lanes);
+  const total = totalSlots(lanes);
+  const multiTeam = roster.teams.length > 1;
 
   return (
     <div className="app">
@@ -165,6 +212,9 @@ function Picker({ boot, catalog }: { boot: Boot; catalog: Catalog }) {
           />
         </div>
         <div className="header-actions">
+          <button className="btn" onClick={() => setShowClub(true)}>
+            Club roster
+          </button>
           <button className="btn" onClick={() => setShowSettings(true)}>
             Settings
           </button>
@@ -224,25 +274,84 @@ function Picker({ boot, catalog }: { boot: Boot; catalog: Catalog }) {
               : 'No unique-uma restriction'}
         </span>
         <span>Add more than one uma to a slot to mark it as undecided.</span>
+        <span>Drag a card by its number to swap players.</span>
       </div>
 
-      <Board
-        roster={roster}
-        catalog={catalog}
-        conflicts={conflicts}
-        issueSlotIds={issueSlotIds}
-        dispatch={dispatch}
-        onOpenPicker={setPickerSlotId}
-      />
+      <datalist id={MEMBER_LIST_ID}>
+        {members
+          .filter((member) => member.name.trim())
+          .map((member) => (
+            <option key={member.id} value={member.name} />
+          ))}
+      </datalist>
+
+      {roster.teams.map((team) => {
+        const teamLanes = team.lanes;
+        return (
+          <section className={multiTeam ? 'team team-multi' : 'team'} key={team.id}>
+            {multiTeam && (
+              <div className="team-header">
+                <input
+                  className="team-name-input"
+                  value={team.name}
+                  onChange={(event) =>
+                    dispatch({ type: 'setTeamName', teamId: team.id, name: event.target.value })
+                  }
+                  placeholder="Team name"
+                  aria-label="Team name"
+                />
+                <span className="progress-pill">
+                  {filledSlots(teamLanes)} / {totalSlots(teamLanes)}
+                </span>
+                <span className="team-hint">Uniques are counted separately for each team</span>
+                {roster.teams.indexOf(team) > 0 && (
+                  <button
+                    className="btn btn-sm btn-ghost btn-danger"
+                    onClick={() => {
+                      const used = teamLanes.some((lane) =>
+                        lane.slots.some((slot) => slot.player.trim() || slot.picks.length > 0),
+                      );
+                      if (!used || window.confirm(`Remove ${team.name || 'this team'}?`)) {
+                        dispatch({ type: 'removeTeam', teamId: team.id });
+                      }
+                    }}
+                  >
+                    Remove team
+                  </button>
+                )}
+              </div>
+            )}
+            <Board
+              team={team}
+              catalog={catalog}
+              conflicts={conflictsByTeam.get(team.id)!}
+              issueSlotIds={issueSlotIds}
+              dispatch={dispatch}
+              onOpenPicker={setPickerSlotId}
+              drag={drag}
+              membersByName={membersByName}
+              memberListId={MEMBER_LIST_ID}
+            />
+          </section>
+        );
+      })}
+
+      {roster.teams.length < MAX_TEAMS && (
+        <button className="btn add-team" onClick={() => dispatch({ type: 'addTeam' })}>
+          + Add Team {roster.teams.length + 1}
+        </button>
+      )}
 
       {openSlot && (
         <UmaPicker
           catalog={catalog}
-          conflicts={conflicts}
+          conflicts={conflictsByTeam.get(openSlot.team.id)!}
           slotId={openSlot.slot.id}
           slotLabel={
-            openSlot.slot.player.trim() || `${openSlot.lane.name} #${openSlot.index + 1}`
+            (openSlot.slot.player.trim() || `${openSlot.lane.name} #${openSlot.index + 1}`) +
+            (multiTeam ? ` (${openSlot.team.name})` : '')
           }
+          favorites={membersByName.get(memberKey(openSlot.slot.player))?.favorites}
           laneTag={openSlot.lane.tag}
           selected={openSlot.slot.picks}
           onToggle={(cardId) =>
@@ -261,6 +370,15 @@ function Picker({ boot, catalog }: { boot: Boot; catalog: Catalog }) {
           roster={roster}
           dispatch={dispatch}
           onClose={() => setShowSettings(false)}
+        />
+      )}
+
+      {showClub && (
+        <ClubRosterDialog
+          club={clubStore}
+          catalog={catalog}
+          namesOnBoard={namesOnBoard}
+          onClose={() => setShowClub(false)}
         />
       )}
 
