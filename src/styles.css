@@ -497,6 +497,284 @@ button:focus-visible {
   margin-top: 6px;
 }
 
+/* --- Drag handle & notes ----------------------------------------------- */
+
+.drag-handle {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 3px;
+  margin: -4px 0;
+  border-radius: 5px;
+  color: var(--text-faint);
+  cursor: grab;
+  /* Without this, touch screens scroll the page instead of starting a drag. */
+  touch-action: none;
+  flex-shrink: 0;
+}
+
+.drag-handle svg {
+  fill: currentColor;
+}
+
+.drag-handle:hover {
+  color: var(--text-dim);
+  background: var(--surface-3);
+}
+
+.slot-dragging {
+  position: relative;
+  z-index: 40;
+  pointer-events: none;
+  opacity: 0.92;
+  box-shadow: 0 14px 36px #000a;
+  border-color: var(--accent);
+}
+
+.slot-drop-target {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+  background: var(--accent-soft);
+}
+
+body.is-dragging,
+body.is-dragging * {
+  cursor: grabbing !important;
+  user-select: none;
+}
+
+.slot-note {
+  display: block;
+  width: 100%;
+  text-align: left;
+  margin-top: 7px;
+  padding: 5px 8px;
+  font-size: 12px;
+  color: var(--text-dim);
+  background: var(--surface);
+  border-left: 2px solid var(--accent);
+  border-radius: 4px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.slot-note:hover {
+  color: var(--text);
+}
+
+.slot-note-input {
+  display: block;
+  width: 100%;
+  margin-top: 7px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 6px 9px;
+  font: inherit;
+  font-size: 13px;
+  color: inherit;
+  resize: vertical;
+}
+
+.slot-actions .btn-note {
+  flex: 0 0 auto;
+}
+
+.member-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: -2px 0 8px;
+  font-size: 11px;
+  color: var(--text-dim);
+  min-width: 0;
+}
+
+.member-hint-notes {
+  flex: 1 1 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.like-chip {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  color: var(--text-dim);
+  border: 1px solid transparent;
+}
+
+.like-chip-match {
+  background: var(--locked-soft);
+  color: var(--locked);
+}
+
+.like-chip-off {
+  background: none;
+  border-color: var(--border);
+  color: var(--text-faint);
+}
+
+.like-chip-on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+/* --- Teams -------------------------------------------------------------- */
+
+.team + .team {
+  margin-top: 28px;
+}
+
+.team-multi {
+  padding-top: 4px;
+}
+
+.team-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.team-name-input {
+  background: none;
+  border: none;
+  border-bottom: 1px dashed transparent;
+  padding: 2px 0;
+  font-size: 19px;
+  font-weight: 650;
+  min-width: 0;
+  width: 220px;
+}
+
+.team-name-input:hover,
+.team-name-input:focus {
+  border-bottom-color: var(--border-strong);
+}
+
+.team-hint {
+  font-size: 12px;
+  color: var(--text-faint);
+  margin-right: auto;
+}
+
+.add-team {
+  display: flex;
+  width: 100%;
+  justify-content: center;
+  margin-top: 20px;
+  padding: 14px;
+  border-style: dashed;
+  color: var(--text-dim);
+}
+
+.add-team:hover {
+  color: var(--text);
+}
+
+/* --- Club roster ---------------------------------------------------------- */
+
+.member-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.member {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  padding: 10px;
+}
+
+.member-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.member-name {
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.on-board-pill {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--locked);
+  background: var(--locked-soft);
+  padding: 1px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.member-field {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 7px;
+}
+
+.member-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  width: 44px;
+  padding-top: 4px;
+  flex-shrink: 0;
+}
+
+.like-toggles,
+.fav-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.like-toggles .like-chip {
+  font-size: 12px;
+  padding: 3px 10px;
+}
+
+.fav {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 2px 2px 4px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  max-width: 220px;
+}
+
+.fav .portrait {
+  width: 24px;
+  height: 24px;
+}
+
+.fav-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fav-star {
+  color: var(--maybe);
+}
+
 /* --- Aptitude badge ------------------------------------------------------ */
 
 .apt {

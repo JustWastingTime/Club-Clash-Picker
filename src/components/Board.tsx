@@ -1,30 +1,39 @@
 import type { Catalog } from '../data/catalog';
+import { memberKey, type ClubMember } from '../state/club';
 import type { ConflictMap } from '../state/conflicts';
-import type { Roster } from '../state/model';
+import type { Team } from '../state/model';
 import type { RosterAction } from '../state/rosterStore';
 import { SlotCard } from './SlotCard';
+import type { SlotDrag } from './useSlotDrag';
 
 interface BoardProps {
-  roster: Roster;
+  team: Team;
   catalog: Catalog;
+  /** Conflicts for this team only; other teams never block picks here. */
   conflicts: ConflictMap;
   /** Slot ids flagged by the board-level issue scan. */
   issueSlotIds: Set<string>;
   dispatch: (action: RosterAction) => void;
   onOpenPicker: (slotId: string) => void;
+  drag: SlotDrag;
+  membersByName: Map<string, ClubMember>;
+  memberListId: string;
 }
 
 export function Board({
-  roster,
+  team,
   catalog,
   conflicts,
   issueSlotIds,
   dispatch,
   onOpenPicker,
+  drag,
+  membersByName,
+  memberListId,
 }: BoardProps) {
   return (
     <div className="board">
-      {roster.lanes.map((lane) => (
+      {team.lanes.map((lane) => (
         <section className="lane" key={lane.id}>
           <div className="lane-header">
             <input
@@ -52,6 +61,11 @@ export function Board({
                 onOpenPicker={() => onOpenPicker(slot.id)}
                 canRemove={lane.slots.length > 1}
                 onRemove={() => dispatch({ type: 'removeSlot', laneId: lane.id, slotId: slot.id })}
+                member={membersByName.get(memberKey(slot.player))}
+                memberListId={memberListId}
+                dragging={drag.draggingId === slot.id}
+                dropTarget={drag.overId === slot.id}
+                onDragStart={(event) => drag.startDrag(slot.id, event)}
               />
             ))}
           </div>

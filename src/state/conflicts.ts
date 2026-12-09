@@ -1,5 +1,5 @@
 import type { Catalog, UmaCard } from '../data/catalog';
-import { isLockedIn, type Roster, type Slot } from './model';
+import { isLockedIn, type Settings, type Slot, type Team } from './model';
 
 export interface ClaimRef {
   slotId: string;
@@ -36,18 +36,22 @@ function describeSlot(slot: Slot, laneName: string, index: number): string {
  * Which card ids a single card claims. In `character` mode a locked-in pick claims every
  * outfit of the same uma, since alts normally count as the same character.
  */
-function claimedIds(card: UmaCard, roster: Roster, catalog: Catalog): string[] {
-  if (roster.settings.uniqueMode === 'outfit') return [card.cardId];
+function claimedIds(card: UmaCard, settings: Settings, catalog: Catalog): string[] {
+  if (settings.uniqueMode === 'outfit') return [card.cardId];
   const alts = catalog.byCharacterId.get(card.characterId);
   return alts && alts.length > 0 ? alts.map((alt) => alt.cardId) : [card.cardId];
 }
 
-export function buildConflictMap(roster: Roster, catalog: Catalog): ConflictMap {
+/**
+ * Claims within one team. Each team is its own board, so a pick in Team 1 never blocks or
+ * flags the same uma in Team 2.
+ */
+export function buildConflictMap(team: Team, settings: Settings, catalog: Catalog): ConflictMap {
   const claims = new Map<string, ClaimRef>();
   const maybes = new Map<string, ClaimRef[]>();
-  if (roster.settings.uniqueMode === 'off') return { claims, maybes };
+  if (settings.uniqueMode === 'off') return { claims, maybes };
 
-  for (const lane of roster.lanes) {
+  for (const lane of team.lanes) {
     lane.slots.forEach((slot, index) => {
       const ref = (cardId: string): ClaimRef => ({
         slotId: slot.id,
@@ -59,7 +63,7 @@ export function buildConflictMap(roster: Roster, catalog: Catalog): ConflictMap 
       if (isLockedIn(slot)) {
         const card = catalog.byCardId.get(slot.picks[0]);
         if (!card) return;
-        for (const cardId of claimedIds(card, roster, catalog)) {
+        for (const cardId of claimedIds(card, settings, catalog)) {
           // First lock-in wins, so a later duplicate is reported against the original.
           if (!claims.has(cardId)) claims.set(cardId, ref(card.cardId));
         }
@@ -108,14 +112,15 @@ export interface BoardIssue {
 
 /** Problems worth surfacing at the top of the board. */
 export function boardIssues(
-  roster: Roster,
+  team: Team,
+  settings: Settings,
   catalog: Catalog,
   conflicts: ConflictMap,
 ): BoardIssue[] {
-  if (roster.settings.uniqueMode === 'off') return [];
+  if (settings.uniqueMode === 'off') return [];
   const issues: BoardIssue[] = [];
 
-  for (const lane of roster.lanes) {
+  for (const lane of team.lanes) {
     lane.slots.forEach((slot, index) => {
       if (!isLockedIn(slot)) return;
       const card = catalog.byCardId.get(slot.picks[0]);

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import {
   aptitudeForLane,
   isStrongAptitude,
@@ -20,6 +20,12 @@ interface UmaPickerProps {
   selected: string[];
   onToggle: (cardId: string) => void;
   onClose: () => void;
+  /** Overrides the default "Pick for ..." heading. */
+  title?: ReactNode;
+  /** Overrides the footer's locked-in / maybes summary. */
+  summary?: string;
+  /** Card ids the slot's player has marked as favourites in the club roster. */
+  favorites?: string[];
 }
 
 interface CharacterGroup {
@@ -28,6 +34,8 @@ interface CharacterGroup {
   outfits: UmaCard[];
   /** Best lane aptitude across the character's outfits, used for the "fits lane" sort. */
   bestGrade: number;
+  /** True when any outfit is one of the player's favourites. */
+  favorite: boolean;
 }
 
 const GRADE_ORDER = ['S', 'A', 'B', 'C', 'D', 'E', 'F', 'G'];
@@ -54,7 +62,11 @@ export function UmaPicker({
   selected,
   onToggle,
   onClose,
+  title,
+  summary,
+  favorites,
 }: UmaPickerProps) {
+  const favoriteSet = useMemo(() => new Set(favorites ?? []), [favorites]);
   const [query, setQuery] = useState('');
   const [hideTaken, setHideTaken] = useState(false);
   const [sortBy, setSortBy] = useState<'name' | 'aptitude'>(laneTag ? 'aptitude' : 'name');
@@ -72,27 +84,32 @@ export function UmaPicker({
 
       const grade = laneTag ? GRADE_ORDER.indexOf(aptitudeForLane(card, laneTag)) : 99;
       const existing = byCharacter.get(card.characterId);
+      const favorite = favoriteSet.has(card.cardId);
       if (existing) {
         existing.outfits.push(card);
         existing.bestGrade = Math.min(existing.bestGrade, grade);
+        existing.favorite ||= favorite;
       } else {
         byCharacter.set(card.characterId, {
           characterId: card.characterId,
           characterName: card.characterName,
           outfits: [card],
           bestGrade: grade,
+          favorite,
         });
       }
     }
 
     const result = [...byCharacter.values()];
-    result.sort((a, b) =>
-      sortBy === 'aptitude' && laneTag
-        ? a.bestGrade - b.bestGrade || a.characterName.localeCompare(b.characterName)
-        : a.characterName.localeCompare(b.characterName),
+    // The player's favourites float to the top; the chosen order applies within each half.
+    result.sort(
+      (a, b) =>
+        Number(b.favorite) - Number(a.favorite) ||
+        (sortBy === 'aptitude' && laneTag ? a.bestGrade - b.bestGrade : 0) ||
+        a.characterName.localeCompare(b.characterName),
     );
     return result;
-  }, [catalog, conflicts, slotId, query, hideTaken, laneTag, sortBy]);
+  }, [catalog, conflicts, slotId, query, hideTaken, laneTag, sortBy, favoriteSet]);
 
   const selectedSet = useMemo(() => new Set(selected), [selected]);
 
@@ -131,11 +148,12 @@ export function UmaPicker({
         Hide taken
       </label>
       <span style={{ marginLeft: 'auto', fontSize: 13, color: 'var(--text-dim)' }}>
-        {selected.length === 0
-          ? 'Nothing picked yet'
-          : selected.length === 1
-            ? 'Locked in'
-            : `${selected.length} maybes`}
+        {summary ??
+          (selected.length === 0
+            ? 'Nothing picked yet'
+            : selected.length === 1
+              ? 'Locked in'
+              : `${selected.length} maybes`)}
       </span>
       <button className="btn btn-primary" onClick={onClose}>
         Done
@@ -147,10 +165,12 @@ export function UmaPicker({
     <Modal
       wide
       title={
-        <>
-          Pick for {slotLabel}
-          {laneTag && <span className="modal-sub"> · {laneTag} group</span>}
-        </>
+        title ?? (
+          <>
+            Pick for {slotLabel}
+            {laneTag && <span className="modal-sub"> · {laneTag} group</span>}
+          </>
+        )
       }
       onClose={onClose}
       toolbar={toolbar}
@@ -168,6 +188,11 @@ export function UmaPicker({
               <div className="character-head">
                 <Portrait card={group.outfits[0]} />
                 <span className="character-name">{group.characterName}</span>
+                {group.favorite && (
+                  <span className="fav-star" title="On this player's favourites">
+                    &#9733;
+                  </span>
+                )}
                 {group.outfits.length > 1 && (
                   <span className="character-note">{group.outfits.length} outfits</span>
                 )}
@@ -204,7 +229,14 @@ export function UmaPicker({
                     >
                       <Portrait card={card} />
                       <span className="outfit-text">
-                        <span className="outfit-name">{card.type || 'Original'}</span>
+                        <span className="outfit-name">
+                          {favoriteSet.has(card.cardId) && (
+                            <span className="fav-star" aria-label="Favourite">
+                              &#9733;{' '}
+                            </span>
+                          )}
+                          {card.type || 'Original'}
+                        </span>
                         <span className="outfit-sub">{card.costume || card.rarity}</span>
                       </span>
                       {laneTag && <AptitudeBadge card={card} tag={laneTag} />}

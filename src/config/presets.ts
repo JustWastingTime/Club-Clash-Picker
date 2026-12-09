@@ -1,4 +1,4 @@
-import { makeLane, type Roster } from '../state/model';
+import { makeLane, makeTeam, type Lane, type Roster } from '../state/model';
 import type { LaneTag } from '../data/catalog';
 
 interface LaneSpec {
@@ -61,10 +61,22 @@ export const PRESETS: Preset[] = [
   },
 ];
 
-export function rosterFromPreset(preset: Preset, title = 'Our Team'): Roster {
+export function lanesFromPreset(preset: Preset): Lane[] {
+  return preset.lanes.map((lane) => makeLane(lane.name, preset.slotsPerLane, lane.tag));
+}
+
+/**
+ * A fresh board in this format. `teamNames` keeps however many teams the board already had,
+ * each rebuilt with the same layout.
+ */
+export function rosterFromPreset(
+  preset: Preset,
+  title = 'Our Team',
+  teamNames: string[] = ['Team 1'],
+): Roster {
   return {
     title,
-    lanes: preset.lanes.map((lane) => makeLane(lane.name, preset.slotsPerLane, lane.tag)),
+    teams: teamNames.map((name) => makeTeam(name, lanesFromPreset(preset))),
     settings: { uniqueMode: 'character' },
   };
 }
