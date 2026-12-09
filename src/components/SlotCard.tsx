@@ -190,31 +190,31 @@ export function SlotCard({
         );
       })()}
 
-      {editingNote ? (
-        <input
-          className="slot-note-input slot-note-inline"
-          value={slot.note}
-          placeholder="Note for this clash"
-          autoFocus
-          onChange={(event) =>
-            dispatch({ type: 'setNote', slotId: slot.id, note: event.target.value })
-          }
-          onBlur={() => setEditingNote(false)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' || event.key === 'Escape') event.currentTarget.blur();
-          }}
-        />
-      ) : (
-        <button
-          className={slot.note ? 'slot-note' : 'slot-note slot-note-empty'}
-          onClick={() => setEditingNote(true)}
-          title={slot.note || 'Add a note'}
-        >
-          {slot.note || '+ Note'}
-        </button>
-      )}
-
+      {/* Note and actions share a row to keep the card short. */}
       <div className="slot-actions">
+        {editingNote ? (
+          <input
+            className="slot-note-input slot-note-inline"
+            value={slot.note}
+            placeholder="Note for this clash"
+            autoFocus
+            onChange={(event) =>
+              dispatch({ type: 'setNote', slotId: slot.id, note: event.target.value })
+            }
+            onBlur={() => setEditingNote(false)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' || event.key === 'Escape') event.currentTarget.blur();
+            }}
+          />
+        ) : (
+          <button
+            className={slot.note ? 'slot-note' : 'slot-note slot-note-empty'}
+            onClick={() => setEditingNote(true)}
+            title={slot.note || 'Add a note'}
+          >
+            {slot.note || '+ Note'}
+          </button>
+        )}
         <button className="btn btn-sm" onClick={onOpenPicker}>
           {cards.length === 0 ? 'Pick uma' : tentative ? 'Edit maybes' : 'Change'}
         </button>
