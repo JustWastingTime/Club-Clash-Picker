@@ -4,6 +4,7 @@ import type { ClubMember } from '../state/club';
 import { statusFor, type ConflictMap } from '../state/conflicts';
 import { isLockedIn, type Slot } from '../state/model';
 import type { RosterAction } from '../state/rosterStore';
+import type { PreviousPlacement } from '../state/rounds';
 import { AptitudeBadge } from './AptitudeBadge';
 import { Portrait } from './Portrait';
 
@@ -25,6 +26,11 @@ interface SlotCardProps {
   dragging: boolean;
   dropTarget: boolean;
   onDragStart: (event: ReactPointerEvent<HTMLElement>) => void;
+  /**
+   * From the second round on: what this player did last round (null when the card has no
+   * player). Left undefined in the first round, where the line isn't shown at all.
+   */
+  previous?: PreviousPlacement | null;
 }
 
 export function SlotCard({
@@ -43,6 +49,7 @@ export function SlotCard({
   dragging,
   dropTarget,
   onDragStart,
+  previous,
 }: SlotCardProps) {
   const [editingNote, setEditingNote] = useState(false);
   const locked = isLockedIn(slot);
@@ -163,9 +170,15 @@ export function SlotCard({
         </div>
       )}
 
+      {previous !== undefined && <PreviousLine previous={previous} catalog={catalog} />}
+
       {/* One line, always present, so a warning never makes a card taller than its neighbours. */}
       {(() => {
-        const status = hasIssue
+        const usedIn =
+          locked && hasIssue ? conflicts.otherRounds.get(slot.picks[0])?.roundName : undefined;
+        const status = usedIn
+          ? { kind: 'conflict', text: `Already used in ${usedIn}` }
+          : hasIssue
           ? { kind: 'conflict', text: 'Clashes with another locked-in pick' }
           : tentative && takenCount > 0
             ? {
@@ -227,6 +240,46 @@ export function SlotCard({
           </button>
         )}
       </div>
+    </div>
+  );
+}
+
+/** "Round 1: Special Week", plus where they played if they've moved. Always one line high. */
+function PreviousLine({
+  previous,
+  catalog,
+}: {
+  previous: PreviousPlacement | null;
+  catalog: Catalog;
+}) {
+  if (!previous) return <div className="prev-round" />;
+  if (previous.absent) {
+    return (
+      <div className="prev-round">
+        <span className="prev-chip prev-chip-new">Not in {previous.roundName}</span>
+      </div>
+    );
+  }
+  const cards = previous.picks
+    .map((cardId) => catalog.byCardId.get(cardId))
+    .filter((card) => card != null);
+  const text =
+    cards.length === 0
+      ? 'no pick'
+      : cards.length === 1
+        ? cards[0].characterName
+        : `maybe ${cards.map((card) => card.characterName).join(' / ')}`;
+  return (
+    <div
+      className="prev-round"
+      title={`${previous.roundName}: ${text}${previous.movedFrom ? ` (${previous.movedFrom})` : ''}`}
+    >
+      <span className="prev-label">{previous.roundName}:</span>
+      {cards.length === 1 && <Portrait card={cards[0]} className="prev-portrait" />}
+      <span className="prev-text">{text}</span>
+      {previous.movedFrom && (
+        <span className="prev-chip prev-chip-moved">from {previous.movedFrom}</span>
+      )}
     </div>
   );
 }

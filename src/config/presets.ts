@@ -1,4 +1,12 @@
-import { makeLane, makeTeam, type Lane, type Roster } from '../state/model';
+import {
+  DEFAULT_SETTINGS,
+  makeLane,
+  makeRound,
+  makeTeam,
+  type Lane,
+  type Roster,
+  type Settings,
+} from '../state/model';
 import type { LaneTag } from '../data/catalog';
 
 interface LaneSpec {
@@ -12,6 +20,10 @@ export interface Preset {
   description: string;
   lanes: LaneSpec[];
   slotsPerLane: number;
+  /** Races in the tourney; each gets its own copy of the board. Defaults to 1. */
+  rounds?: number;
+  /** Umas a team used in one round can't be used in another. */
+  lockAcrossRounds?: boolean;
 }
 
 /** The standard club clash split: one sub-team per race category. */
@@ -23,7 +35,44 @@ const CLASSIC_LANES: LaneSpec[] = [
   { name: 'Dirt', tag: 'Dirt' },
 ];
 
+/** Named tourney formats, listed first in Settings. */
+export const TOURNEY_FORMATS: Preset[] = [
+  {
+    id: 'bunny',
+    label: 'Bunny',
+    description: '1 round. Sprint / Mile / Medium / Long / Dirt, 3 players each.',
+    lanes: CLASSIC_LANES,
+    slotsPerLane: 3,
+  },
+  {
+    id: 'ulc',
+    label: 'ULC',
+    description: '3 rounds. Sprint / Mile / Medium / Long / Dirt, 3 players each.',
+    lanes: CLASSIC_LANES,
+    slotsPerLane: 3,
+    rounds: 3,
+  },
+  {
+    id: 'unstable',
+    label: 'Unstable',
+    description: '1 round. 3 categories, 5 players each.',
+    lanes: [{ name: 'Category 1' }, { name: 'Category 2' }, { name: 'Category 3' }],
+    slotsPerLane: 5,
+  },
+  {
+    id: 'nuzlocke',
+    label: 'Nuzlocke',
+    description:
+      '3 rounds. Sprint / Mile / Medium / Long / Dirt, 3 players each. An uma used in one round is locked for the others.',
+    lanes: CLASSIC_LANES,
+    slotsPerLane: 3,
+    rounds: 3,
+    lockAcrossRounds: true,
+  },
+];
+
 export const PRESETS: Preset[] = [
+  ...TOURNEY_FORMATS,
   {
     id: 'classic-15',
     label: '15 players — Sprint / Mile / Medium / Long / Dirt',
@@ -73,11 +122,18 @@ export function rosterFromPreset(
   preset: Preset,
   title = 'Our Team',
   teamNames: string[] = ['Team 1'],
+  settings: Settings = DEFAULT_SETTINGS,
 ): Roster {
+  const roundCount = Math.max(1, preset.rounds ?? 1);
   return {
     title,
-    teams: teamNames.map((name) => makeTeam(name, lanesFromPreset(preset))),
-    settings: { uniqueMode: 'character' },
+    rounds: Array.from({ length: roundCount }, (_, index) =>
+      makeRound(
+        `Round ${index + 1}`,
+        teamNames.map((name) => makeTeam(name, lanesFromPreset(preset))),
+      ),
+    ),
+    settings: { ...settings, lockAcrossRounds: preset.lockAcrossRounds ?? false },
   };
 }
 

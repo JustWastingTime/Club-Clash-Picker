@@ -3,6 +3,7 @@ import { memberKey, type ClubMember } from '../state/club';
 import type { ConflictMap } from '../state/conflicts';
 import type { Team } from '../state/model';
 import type { RosterAction } from '../state/rosterStore';
+import type { PreviousPlacement } from '../state/rounds';
 import { SlotCard } from './SlotCard';
 import type { SlotDrag } from './useSlotDrag';
 
@@ -18,6 +19,8 @@ interface BoardProps {
   drag: SlotDrag;
   membersByName: Map<string, ClubMember>;
   memberListId: string;
+  /** Last round's placements by slot id; undefined in the first round. */
+  previous?: Map<string, PreviousPlacement>;
 }
 
 export function Board({
@@ -30,6 +33,7 @@ export function Board({
   drag,
   membersByName,
   memberListId,
+  previous,
 }: BoardProps) {
   return (
     <div className="board">
@@ -66,6 +70,7 @@ export function Board({
                 dragging={drag.draggingId === slot.id}
                 dropTarget={drag.overId === slot.id}
                 onDragStart={(event) => drag.startDrag(slot.id, event)}
+                previous={previous ? (previous.get(slot.id) ?? null) : undefined}
               />
             ))}
           </div>

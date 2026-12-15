@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Board } from './components/Board';
 import { ClubRosterDialog } from './components/ClubRosterDialog';
 import { RosterSidebar } from './components/RosterSidebar';
+import { RoundBar, type BoardView } from './components/RoundBar';
+import { RoundsOverview } from './components/RoundsOverview';
 import { useSlotDrag, type DragSource, type DropTarget } from './components/useSlotDrag';
 import { SettingsDialog } from './components/SettingsDialog';
 import { ShareDialog } from './components/ShareDialog';
@@ -10,7 +12,15 @@ import { defaultRoster } from './config/presets';
 import { loadCatalog, type Catalog, type CatalogLoad } from './data/catalog';
 import { ClubStore, indexMembers, memberKey, useClub } from './state/club';
 import { boardIssues, buildConflictMap, type BoardIssue, type ConflictMap } from './state/conflicts';
-import { MAX_TEAMS, allLanes, filledSlots, totalSlots, type Roster } from './state/model';
+import {
+  MAX_TEAMS,
+  allLanes,
+  filledSlots,
+  roundLanes,
+  totalSlots,
+  type Roster,
+} from './state/model';
+import { previousPlacements } from './state/rounds';
 import { RosterStore, useRoster } from './state/rosterStore';
 import { LocalStorageAdapter } from './sync/localStorageAdapter';
 import { clearHash, readRosterFromHash } from './sync/urlAdapter';
@@ -248,32 +258,53 @@ function Picker({ boot, catalog }: { boot: Boot; catalog: Catalog }) {
     return () => window.clearTimeout(saveTimer.current);
   }, [roster]);
 
-  // Each team is its own board: uniques are only enforced within a team.
+  // Which round is on screen. Local to this device, so officers can look at different rounds.
+  const [roundChoice, setRoundIndex] = useState(0);
+  const roundIndex = Math.min(roundChoice, roster.rounds.length - 1);
+  const round = roster.rounds[roundIndex];
+  const [view, setView] = useState<BoardView>('board');
+  const multiRound = roster.rounds.length > 1;
+  const boardView = multiRound ? view : 'board';
+
+  // Each team is its own board: uniques are only enforced within a team (and, when the board
+  // locks umas across rounds, against that same team's other rounds).
   const conflictsByTeam = useMemo(() => {
     const map = new Map<string, ConflictMap>();
-    for (const team of roster.teams) {
-      map.set(team.id, buildConflictMap(team, roster.settings, catalog));
-    }
+    round.teams.forEach((team, teamIndex) => {
+      const otherRounds = roster.rounds
+        .filter((other) => other !== round && other.teams[teamIndex])
+        .map((other) => ({ roundName: other.name, team: other.teams[teamIndex] }));
+      map.set(team.id, buildConflictMap(team, roster.settings, catalog, otherRounds));
+    });
     return map;
-  }, [roster, catalog]);
+  }, [roster, round, catalog]);
+
+  const previous = useMemo(
+    () => (roundIndex > 0 ? previousPlacements(roster, roundIndex) : undefined),
+    [roster, roundIndex],
+  );
 
   const issuesByTeam = useMemo(() => {
     const map = new Map<string, BoardIssue[]>();
-    for (const team of roster.teams) {
+    for (const team of round.teams) {
       const conflicts = conflictsByTeam.get(team.id)!;
       map.set(team.id, boardIssues(team, roster.settings, catalog, conflicts));
     }
     return map;
-  }, [roster, catalog, conflictsByTeam]);
+  }, [roster, round, catalog, conflictsByTeam]);
 
   const issues = useMemo(() => {
-    const multiTeam = roster.teams.length > 1;
-    return roster.teams.flatMap((team) =>
-      (issuesByTeam.get(team.id) ?? []).map((issue) =>
-        multiTeam ? { ...issue, message: `${team.name}: ${issue.message}` } : issue,
-      ),
+    const multiTeam = round.teams.length > 1;
+    const multiRound = roster.rounds.length > 1;
+    return round.teams.flatMap((team) =>
+      (issuesByTeam.get(team.id) ?? []).map((issue) => {
+        let message = issue.message;
+        if (multiTeam) message = `${team.name}: ${message}`;
+        if (multiRound) message = `${round.name}: ${message}`;
+        return { ...issue, message };
+      }),
     );
-  }, [roster.teams, issuesByTeam]);
+  }, [round, roster.rounds.length, issuesByTeam]);
   const issueSlotIds = useMemo(() => new Set(issues.map((issue) => issue.slotId)), [issues]);
 
   const namesOnBoard = useMemo(
@@ -286,10 +317,10 @@ function Picker({ boot, catalog }: { boot: Boot; catalog: Catalog }) {
     [roster],
   );
 
-  // Which team(s) each player name is on, for the sidebar's "not in a team" filter.
+  // Which team(s) each player name is on this round, for the sidebar's "not in a team" filter.
   const placements = useMemo(() => {
     const map = new Map<string, string[]>();
-    roster.teams.forEach((team, index) => {
+    round.teams.forEach((team, index) => {
       const label = team.name.trim() || `Team ${index + 1}`;
       for (const lane of team.lanes) {
         for (const slot of lane.slots) {
@@ -302,7 +333,7 @@ function Picker({ boot, catalog }: { boot: Boot; catalog: Catalog }) {
       }
     });
     return map;
-  }, [roster]);
+  }, [round]);
 
   const dispatch = store.dispatch;
 
@@ -348,24 +379,55 @@ function Picker({ boot, catalog }: { boot: Boot; catalog: Catalog }) {
 
   const openSlot = useMemo(() => {
     if (!pickerSlotId) return null;
-    for (const team of roster.teams) {
+    for (const team of round.teams) {
       for (const lane of team.lanes) {
         const index = lane.slots.findIndex((slot) => slot.id === pickerSlotId);
         if (index >= 0) return { team, lane, slot: lane.slots[index], index };
       }
     }
     return null;
-  }, [pickerSlotId, roster]);
+  }, [pickerSlotId, round]);
 
   // A slot whose row disappeared (deleted while its picker was open) closes itself.
   useEffect(() => {
     if (pickerSlotId && !openSlot) setPickerSlotId(null);
   }, [pickerSlotId, openSlot]);
 
-  const lanes = allLanes(roster);
+  const lanes = roundLanes(round);
   const filled = filledSlots(lanes);
   const total = totalSlots(lanes);
-  const multiTeam = roster.teams.length > 1;
+  const multiTeam = round.teams.length > 1;
+  const teamCount = round.teams.length;
+
+  // From the overview: open that round and bring the player's card into view.
+  const jumpToSlot = (index: number, slotId: string) => {
+    setRoundIndex(index);
+    setView('board');
+    requestAnimationFrame(() => {
+      const element = document.querySelector<HTMLElement>(`[data-slot-id="${slotId}"]`);
+      if (!element) return;
+      element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      element.classList.add('slot-flash');
+      window.setTimeout(() => element.classList.remove('slot-flash'), 1400);
+    });
+  };
+
+  const previousRound = roundIndex > 0 ? roster.rounds[roundIndex - 1] : null;
+  const copyPreviousLineUp = () => {
+    if (!previousRound) return;
+    const used = lanes.some((lane) =>
+      lane.slots.some((slot) => slot.player.trim() || slot.picks.length > 0 || slot.note.trim()),
+    );
+    if (
+      used &&
+      !window.confirm(
+        `Replace ${round.name}'s groups and players with ${previousRound.name}'s? Picks in ${round.name} are cleared.`,
+      )
+    ) {
+      return;
+    }
+    dispatch({ type: 'copyRound', roundId: round.id, fromRoundId: previousRound.id });
+  };
 
   return (
     <div className={sidebarOpen ? 'shell shell-sidebar-open' : 'shell'}>
@@ -444,10 +506,31 @@ function Picker({ boot, catalog }: { boot: Boot; catalog: Catalog }) {
           </div>
         )}
 
+        <RoundBar
+          roster={roster}
+          roundIndex={roundIndex}
+          onSelect={setRoundIndex}
+          view={boardView}
+          onViewChange={setView}
+          dispatch={dispatch}
+        />
+
+        {boardView === 'overview' ? (
+          <RoundsOverview
+            roster={roster}
+            catalog={catalog}
+            roundIndex={roundIndex}
+            onJump={jumpToSlot}
+          />
+        ) : (
+        <>
         <div className="meta-row">
           <span className="progress-pill">
             {filled} / {total} slots picked
           </span>
+          {multiRound && roster.settings.lockAcrossRounds && (
+            <span>Umas used in another round are locked</span>
+          )}
           <span>
             {roster.settings.uniqueMode === 'character'
               ? 'One uma per character, alts included'
@@ -457,6 +540,11 @@ function Picker({ boot, catalog }: { boot: Boot; catalog: Catalog }) {
           </span>
           <span>Add more than one uma to a slot to mark it as undecided.</span>
           <span>Drag a card by its number to move it. Empty cards it lands on are removed.</span>
+          {previousRound && (
+            <button className="btn btn-sm btn-ghost" onClick={copyPreviousLineUp}>
+              Copy line-up from {previousRound.name}
+            </button>
+          )}
         </div>
 
         <datalist id={MEMBER_LIST_ID}>
@@ -467,7 +555,7 @@ function Picker({ boot, catalog }: { boot: Boot; catalog: Catalog }) {
             ))}
         </datalist>
 
-        {roster.teams.map((team) => {
+        {round.teams.map((team, teamIndex) => {
           const teamLanes = team.lanes;
           return (
             <section className={multiTeam ? 'team team-multi' : 'team'} key={team.id}>
@@ -486,12 +574,15 @@ function Picker({ boot, catalog }: { boot: Boot; catalog: Catalog }) {
                     {filledSlots(teamLanes)} / {totalSlots(teamLanes)}
                   </span>
                   <span className="team-hint">Uniques are counted separately for each team</span>
-                  {roster.teams.indexOf(team) > 0 && (
+                  {teamIndex > 0 && (
                     <button
                       className="btn btn-sm btn-ghost btn-danger"
                       onClick={() => {
-                        const used = teamLanes.some((lane) =>
-                          lane.slots.some((slot) => slot.player.trim() || slot.picks.length > 0),
+                        // Removing a team removes it from every round.
+                        const used = roster.rounds.some((other) =>
+                          (other.teams[teamIndex]?.lanes ?? []).some((lane) =>
+                            lane.slots.some((slot) => slot.player.trim() || slot.picks.length > 0),
+                          ),
                         );
                         if (!used || window.confirm(`Remove ${team.name || 'this team'}?`)) {
                           dispatch({ type: 'removeTeam', teamId: team.id });
@@ -513,15 +604,18 @@ function Picker({ boot, catalog }: { boot: Boot; catalog: Catalog }) {
                 drag={drag}
                 membersByName={membersByName}
                 memberListId={MEMBER_LIST_ID}
+                previous={previous}
               />
             </section>
           );
         })}
 
-        {roster.teams.length < MAX_TEAMS && (
+        {teamCount < MAX_TEAMS && (
           <button className="btn add-team" onClick={() => dispatch({ type: 'addTeam' })}>
-            + Add Team {roster.teams.length + 1}
+            + Add Team {teamCount + 1}
           </button>
+        )}
+        </>
         )}
 
         {openSlot && (
@@ -550,6 +644,7 @@ function Picker({ boot, catalog }: { boot: Boot; catalog: Catalog }) {
         {showSettings && (
           <SettingsDialog
             roster={roster}
+            roundIndex={roundIndex}
             dispatch={dispatch}
             onClose={() => setShowSettings(false)}
           />
