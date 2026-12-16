@@ -19,6 +19,15 @@ free Supabase project.
 - **Multiple teams.** Add a Team 2 (up to four teams) below the first board. Each team
   follows the same unique-uma rule, but uniques are counted per team, so Team 2 can run the
   same umas as Team 1.
+- **Multi-round tourneys.** Add rounds (Round 1, Round 2, ...) as tabs above the board. Each
+  round has its own line-up and picks, so players can move groups and pick a different uma
+  each round. A new round copies the last round's groups and players with no picks, and each
+  card shows what that player ran last round. **All rounds** lists every player's picks
+  across the whole tourney. Turn on **Lock umas between rounds** (Settings) for formats where
+  an uma a team used once is gone for the rest of the tourney.
+- **Tourney formats.** Settings → Start from a format sets up the board for Bunny (1 round,
+  5 categories × 3), ULC (3 rounds, 5 × 3), Unstable (1 round, 3 categories × 5) or Nuzlocke
+  (3 rounds, 5 × 3, umas locked between rounds).
 - **Drag to swap.** Grab a card by its number to swap that player (picks and note
   included) with any other slot, across groups and teams. Works with touch too.
 - **Player notes.** Each slot has an optional note for this clash; notes travel in share links.

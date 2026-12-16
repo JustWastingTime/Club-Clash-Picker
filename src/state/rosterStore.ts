@@ -1,14 +1,18 @@
 import { ReducerStore, useStore } from './store';
 import { memberKey } from './club';
 import {
+  MAX_ROUNDS,
   MAX_TEAMS,
-  allLanes,
   parseRoster,
   cloneTeamLayout,
+  copyTeam,
   makeLane,
+  makeRound,
   makeSlot,
+  roundLanes,
   type Lane,
   type Roster,
+  type Round,
   type Slot,
   type Team,
 } from './model';
@@ -19,6 +23,13 @@ export type RosterAction =
   | { type: 'replace'; roster: Roster }
   | { type: 'setTitle'; title: string }
   | { type: 'setUniqueMode'; mode: UniqueMode }
+  | { type: 'setLockAcrossRounds'; lock: boolean }
+  /** Adds a round after the last one, copying the last round's groups and players (not picks). */
+  | { type: 'addRound' }
+  | { type: 'removeRound'; roundId: string }
+  | { type: 'setRoundName'; roundId: string; name: string }
+  /** Replaces a round's teams with a copy of another round's groups and players (not picks). */
+  | { type: 'copyRound'; roundId: string; fromRoundId: string }
   | { type: 'setClubRoom'; roomId: string }
   | { type: 'setPlayer'; slotId: string; player: string }
   | { type: 'setNote'; slotId: string; note: string }
@@ -45,22 +56,42 @@ export type RosterAction =
 const MAX_SLOTS_PER_LANE = 30;
 const MAX_LANES = 12;
 
+function mapTeams(roster: Roster, fn: (team: Team, index: number) => Team): Roster {
+  return {
+    ...roster,
+    rounds: roster.rounds.map((round) => ({ ...round, teams: round.teams.map(fn) })),
+  };
+}
+
 function mapTeam(roster: Roster, teamId: string, fn: (team: Team) => Team): Roster {
-  return { ...roster, teams: roster.teams.map((team) => (team.id === teamId ? fn(team) : team)) };
+  return mapTeams(roster, (team) => (team.id === teamId ? fn(team) : team));
 }
 
 function mapLanes(roster: Roster, fn: (lane: Lane) => Lane): Roster {
-  return { ...roster, teams: roster.teams.map((team) => ({ ...team, lanes: team.lanes.map(fn) })) };
+  return mapTeams(roster, (team) => ({ ...team, lanes: team.lanes.map(fn) }));
+}
+
+/** Position of a team within its round; the same position is the same team in every round. */
+function teamIndex(roster: Roster, teamId: string): number {
+  for (const round of roster.rounds) {
+    const index = round.teams.findIndex((team) => team.id === teamId);
+    if (index >= 0) return index;
+  }
+  return -1;
 }
 
 function findSlot(roster: Roster, slotId: string): Slot | undefined {
-  for (const team of roster.teams) {
-    for (const lane of team.lanes) {
-      const slot = lane.slots.find((candidate) => candidate.id === slotId);
-      if (slot) return slot;
-    }
+  for (const lane of roster.rounds.flatMap(roundLanes)) {
+    const slot = lane.slots.find((candidate) => candidate.id === slotId);
+    if (slot) return slot;
   }
   return undefined;
+}
+
+function roundOfSlot(roster: Roster, slotId: string): Round | undefined {
+  return roster.rounds.find((round) =>
+    roundLanes(round).some((lane) => lane.slots.some((slot) => slot.id === slotId)),
+  );
 }
 
 /** What moves when a player card is dragged: everything except the slot's position. */
@@ -139,6 +170,44 @@ export function rosterReducer(roster: Roster, action: RosterAction): Roster {
     case 'setUniqueMode':
       return { ...roster, settings: { ...roster.settings, uniqueMode: action.mode } };
 
+    case 'setLockAcrossRounds':
+      return { ...roster, settings: { ...roster.settings, lockAcrossRounds: action.lock } };
+
+    case 'addRound': {
+      if (roster.rounds.length >= MAX_ROUNDS) return roster;
+      const last = roster.rounds[roster.rounds.length - 1];
+      const round = makeRound(
+        `Round ${roster.rounds.length + 1}`,
+        last.teams.map((team) => copyTeam(team, true)),
+      );
+      return { ...roster, rounds: [...roster.rounds, round] };
+    }
+
+    case 'removeRound':
+      if (roster.rounds.length <= 1) return roster;
+      return { ...roster, rounds: roster.rounds.filter((round) => round.id !== action.roundId) };
+
+    case 'setRoundName':
+      return {
+        ...roster,
+        rounds: roster.rounds.map((round) =>
+          round.id === action.roundId ? { ...round, name: action.name } : round,
+        ),
+      };
+
+    case 'copyRound': {
+      const from = roster.rounds.find((round) => round.id === action.fromRoundId);
+      if (!from || action.fromRoundId === action.roundId) return roster;
+      return {
+        ...roster,
+        rounds: roster.rounds.map((round) =>
+          round.id === action.roundId
+            ? { ...round, teams: from.teams.map((team) => copyTeam(team, true)) }
+            : round,
+        ),
+      };
+    }
+
     case 'setPlayer':
       return mapSlot(roster, action.slotId, (slot) => ({ ...slot, player: action.player }));
 
@@ -161,8 +230,10 @@ export function rosterReducer(roster: Roster, action: RosterAction): Roster {
       const key = memberKey(action.player);
       if (!target || !key) return roster;
       if (memberKey(target.player) === key) return roster;
-      // Already on the board somewhere: move that card, umas and note included.
-      const existing = allLanes(roster)
+      // Already on the board somewhere this round: move that card, umas and note included.
+      // Other rounds are separate line-ups, so the player stays where they are there.
+      const round = roundOfSlot(roster, target.id);
+      const existing = (round ? roundLanes(round) : [])
         .flatMap((lane) => lane.slots)
         .find((slot) => memberKey(slot.player) === key);
       if (existing) return moveSlot(roster, existing.id, target.id);
@@ -175,18 +246,36 @@ export function rosterReducer(roster: Roster, action: RosterAction): Roster {
     }
 
     case 'addTeam': {
-      if (roster.teams.length >= MAX_TEAMS) return roster;
-      const template = roster.teams[0];
-      const name = `Team ${roster.teams.length + 1}`;
-      return { ...roster, teams: [...roster.teams, cloneTeamLayout(template, name)] };
+      const count = roster.rounds[0].teams.length;
+      if (count >= MAX_TEAMS) return roster;
+      const name = `Team ${count + 1}`;
+      return {
+        ...roster,
+        rounds: roster.rounds.map((round) => ({
+          ...round,
+          teams: [...round.teams, cloneTeamLayout(round.teams[0], name)],
+        })),
+      };
     }
 
-    case 'removeTeam':
-      if (roster.teams.length <= 1) return roster;
-      return { ...roster, teams: roster.teams.filter((team) => team.id !== action.teamId) };
+    // Teams line up by position across rounds, so removing or renaming one does it everywhere.
+    case 'removeTeam': {
+      const index = teamIndex(roster, action.teamId);
+      if (index < 0 || roster.rounds[0].teams.length <= 1) return roster;
+      return {
+        ...roster,
+        rounds: roster.rounds.map((round) => ({
+          ...round,
+          teams: round.teams.filter((_, i) => i !== index),
+        })),
+      };
+    }
 
-    case 'setTeamName':
-      return mapTeam(roster, action.teamId, (team) => ({ ...team, name: action.name }));
+    case 'setTeamName': {
+      const index = teamIndex(roster, action.teamId);
+      if (index < 0) return roster;
+      return mapTeams(roster, (team, i) => (i === index ? { ...team, name: action.name } : team));
+    }
 
     case 'addPick':
       return mapSlot(roster, action.slotId, (slot) =>
@@ -299,6 +388,16 @@ export function parseRosterAction(raw: unknown): RosterAction | null {
         : null;
     case 'addTeam':
       return { type: 'addTeam' };
+    case 'addRound':
+      return { type: 'addRound' };
+    case 'setLockAcrossRounds':
+      return typeof a.lock === 'boolean' ? { type: 'setLockAcrossRounds', lock: a.lock } : null;
+    case 'removeRound':
+      return has('roundId') ? (a as unknown as RosterAction) : null;
+    case 'setRoundName':
+      return has('roundId', 'name') ? (a as unknown as RosterAction) : null;
+    case 'copyRound':
+      return has('roundId', 'fromRoundId') ? (a as unknown as RosterAction) : null;
     case 'setClubRoom':
       return typeof a.roomId === 'string' && /^[0-9a-f-]{36}$/i.test(a.roomId)
         ? { type: 'setClubRoom', roomId: a.roomId }
@@ -352,6 +451,8 @@ export function mergeRosterActions(previous: RosterAction, next: RosterAction): 
       return (previous as typeof next).slotId === next.slotId ? next : null;
     case 'setTeamName':
       return (previous as typeof next).teamId === next.teamId ? next : null;
+    case 'setRoundName':
+      return (previous as typeof next).roundId === next.roundId ? next : null;
     case 'setLaneName':
     case 'setLaneSlotCount':
       return (previous as typeof next).laneId === next.laneId ? next : null;

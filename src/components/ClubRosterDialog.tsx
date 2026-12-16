@@ -26,7 +26,7 @@ interface ClubRosterDialogProps {
   onClose: () => void;
 }
 
-const NO_CONFLICTS: ConflictMap = { claims: new Map(), maybes: new Map() };
+const NO_CONFLICTS: ConflictMap = { claims: new Map(), maybes: new Map(), otherRounds: new Map() };
 
 export function ClubRosterDialog({ club, live, catalog, namesOnBoard, onClose }: ClubRosterDialogProps) {
   const members = useClub(club);

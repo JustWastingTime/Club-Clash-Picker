@@ -28,6 +28,11 @@ export type UniqueMode = 'character' | 'outfit' | 'off';
 
 export interface Settings {
   uniqueMode: UniqueMode;
+  /**
+   * Multi-round tourneys only: an uma a team locked in for one round can't be used by that
+   * team in any other round (Nuzlocke-style). Off means every round starts fresh.
+   */
+  lockAcrossRounds: boolean;
 }
 
 /**
@@ -40,9 +45,20 @@ export interface Team {
   lanes: Lane[];
 }
 
+/**
+ * One race of a tourney. Each round has its own copy of every team, so players can be moved
+ * and picks changed between rounds. Teams line up by position: `teams[0]` is Team 1 in every
+ * round, and adding, removing or renaming a team does so in all rounds.
+ */
+export interface Round {
+  id: string;
+  name: string;
+  teams: Team[];
+}
+
 export interface Roster {
   title: string;
-  teams: Team[];
+  rounds: Round[];
   settings: Settings;
   /**
    * The live club roster that goes with this board. Only set on live boards, so everyone
@@ -52,6 +68,9 @@ export interface Roster {
 }
 
 export const MAX_TEAMS = 4;
+export const MAX_ROUNDS = 8;
+
+export const DEFAULT_SETTINGS: Settings = { uniqueMode: 'character', lockAcrossRounds: false };
 
 export function isLockedIn(slot: Slot): boolean {
   return slot.picks.length === 1;
@@ -61,8 +80,17 @@ export function isTentative(slot: Slot): boolean {
   return slot.picks.length > 1;
 }
 
+export function allTeams(roster: Roster): Team[] {
+  return roster.rounds.flatMap((round) => round.teams);
+}
+
+/** Every group in every round. */
 export function allLanes(roster: Roster): Lane[] {
-  return roster.teams.flatMap((team) => team.lanes);
+  return allTeams(roster).flatMap((team) => team.lanes);
+}
+
+export function roundLanes(round: Round): Lane[] {
+  return round.teams.flatMap((team) => team.lanes);
 }
 
 export function totalSlots(lanes: Lane[]): number {
@@ -120,6 +148,29 @@ export function makeTeam(name: string, lanes: Lane[]): Team {
   return { id: newId('t'), name, lanes };
 }
 
+export function makeRound(name: string, teams: Team[]): Round {
+  return { id: newId('r'), name, teams };
+}
+
+/**
+ * A copy of `template` with fresh ids. With `keepPlayers`, each card keeps its player and note
+ * (picks are cleared, since the point of a new round is choosing again).
+ */
+export function copyTeam(template: Team, keepPlayers: boolean): Team {
+  return {
+    id: newId('t'),
+    name: template.name,
+    lanes: template.lanes.map((lane) => ({
+      id: newId('l'),
+      name: lane.name,
+      tag: lane.tag,
+      slots: lane.slots.map((slot) =>
+        keepPlayers ? { ...makeSlot(), player: slot.player, note: slot.note } : makeSlot(),
+      ),
+    })),
+  };
+}
+
 /** An empty team with the same groups, categories and slot counts as `template`. */
 export function cloneTeamLayout(template: Team, name: string): Team {
   return makeTeam(
@@ -140,7 +191,8 @@ export function parseRoster(raw: unknown): Roster | null {
   const list = (v: unknown) => (Array.isArray(v) ? v : []);
   const obj = (v: unknown) => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {});
 
-  const teams = list(value.teams)
+  const parseTeams = (rawTeams: unknown) =>
+    list(rawTeams)
     .map((rawTeam, teamIndex): Team => {
       const team = obj(rawTeam);
       const lanes = list(team.lanes).map((rawLane): Lane => {
@@ -164,17 +216,37 @@ export function parseRoster(raw: unknown): Roster | null {
       return { id: id(team.id, 't'), name: str(team.name, `Team ${teamIndex + 1}`), lanes };
     })
     .filter((team) => team.lanes.length > 0);
-  if (teams.length === 0) return null;
+
+  // Boards saved before rounds existed have `teams` at the top level: that's one round.
+  const rawRounds = Array.isArray(value.rounds)
+    ? value.rounds
+    : [{ id: undefined, name: 'Round 1', teams: value.teams }];
+  const rounds = rawRounds
+    .map((rawRound, index): Round => {
+      const round = obj(rawRound);
+      return {
+        id: id(round.id, 'r'),
+        name: str(round.name, `Round ${index + 1}`),
+        teams: parseTeams(round.teams),
+      };
+    })
+    .filter((round) => round.teams.length > 0)
+    .slice(0, MAX_ROUNDS);
+  if (rounds.length === 0) return null;
+  // Teams line up by position across rounds, so every round needs the same number of them.
+  const teamCount = Math.min(...rounds.map((round) => round.teams.length));
+  for (const round of rounds) round.teams = round.teams.slice(0, teamCount);
 
   const settings = obj(value.settings);
   const modes: UniqueMode[] = ['character', 'outfit', 'off'];
   return {
     title: str(value.title, 'Our Team'),
-    teams,
+    rounds,
     settings: {
       uniqueMode: modes.includes(settings.uniqueMode as UniqueMode)
         ? (settings.uniqueMode as UniqueMode)
         : 'character',
+      lockAcrossRounds: settings.lockAcrossRounds === true,
     },
     ...(typeof value.clubRoomId === 'string' && /^[0-9a-f-]{36}$/i.test(value.clubRoomId)
       ? { clubRoomId: value.clubRoomId }

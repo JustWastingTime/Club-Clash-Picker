@@ -1,12 +1,20 @@
 import { useState } from 'react';
 import { LANE_TAGS, type LaneTag } from '../data/catalog';
-import { PRESETS, rosterFromPreset } from '../config/presets';
-import { allLanes, totalSlots, type Roster, type UniqueMode } from '../state/model';
+import { PRESETS, TOURNEY_FORMATS, rosterFromPreset, type Preset } from '../config/presets';
+import {
+  allLanes,
+  roundLanes,
+  totalSlots,
+  type Roster,
+  type UniqueMode,
+} from '../state/model';
 import type { RosterAction } from '../state/rosterStore';
 import { Modal } from './Modal';
 
 interface SettingsDialogProps {
   roster: Roster;
+  /** The round on screen; its groups are the ones edited here. */
+  roundIndex: number;
   dispatch: (action: RosterAction) => void;
   onClose: () => void;
 }
@@ -29,8 +37,11 @@ const UNIQUE_MODE_OPTIONS: { mode: UniqueMode; title: string; desc: string }[] =
   },
 ];
 
-export function SettingsDialog({ roster, dispatch, onClose }: SettingsDialogProps) {
+export function SettingsDialog({ roster, roundIndex, dispatch, onClose }: SettingsDialogProps) {
   const [showPresets, setShowPresets] = useState(false);
+  const round = roster.rounds[Math.min(roundIndex, roster.rounds.length - 1)];
+  const multiRound = roster.rounds.length > 1;
+  const lanes = roundLanes(round);
 
   const applyPreset = (presetId: string) => {
     const preset = PRESETS.find((candidate) => candidate.id === presetId);
@@ -40,23 +51,34 @@ export function SettingsDialog({ roster, dispatch, onClose }: SettingsDialogProp
     );
     if (
       filled &&
-      !window.confirm('Applying a format rebuilds the board and clears every pick. Continue?')
+      !window.confirm(
+        'Applying a format rebuilds the board, in every round, and clears every player and pick. Continue?',
+      )
     ) {
       return;
     }
     dispatch({
       type: 'replace',
-      roster: {
-        ...rosterFromPreset(
-          preset,
-          roster.title,
-          roster.teams.map((team) => team.name),
-        ),
-        settings: roster.settings,
-      },
+      roster: rosterFromPreset(
+        preset,
+        roster.title,
+        round.teams.map((team) => team.name),
+        roster.settings,
+      ),
     });
     setShowPresets(false);
   };
+
+  function renderPreset(preset: Preset) {
+    return (
+      <button className="preset-option" key={preset.id} onClick={() => applyPreset(preset.id)}>
+        <span className="preset-title" style={{ display: 'block' }}>
+          {preset.label}
+        </span>
+        <span className="preset-desc">{preset.description}</span>
+      </button>
+    );
+  }
 
   return (
     <Modal
@@ -65,9 +87,9 @@ export function SettingsDialog({ roster, dispatch, onClose }: SettingsDialogProp
       footer={
         <>
           <span style={{ fontSize: 13, color: 'var(--text-dim)' }}>
-            {totalSlots(allLanes(roster))} slots across {allLanes(roster).length}{' '}
-            {allLanes(roster).length === 1 ? 'group' : 'groups'}
-            {roster.teams.length > 1 && ` in ${roster.teams.length} teams`}
+            {totalSlots(lanes)} slots across {lanes.length} {lanes.length === 1 ? 'group' : 'groups'}
+            {round.teams.length > 1 && ` in ${round.teams.length} teams`}
+            {multiRound && `, ${roster.rounds.length} rounds`}
           </span>
           <button className="btn btn-primary" style={{ marginLeft: 'auto' }} onClick={onClose}>
             Done
@@ -75,6 +97,25 @@ export function SettingsDialog({ roster, dispatch, onClose }: SettingsDialogProp
         </>
       }
     >
+      <div className="field">
+        <span className="field-label">Start from a format</span>
+        {showPresets ? (
+          <div className="preset-list">
+            <span className="preset-group-label">Tourney formats</span>
+            {TOURNEY_FORMATS.map(renderPreset)}
+            <span className="preset-group-label">Other layouts (1 round)</span>
+            {PRESETS.filter((preset) => !TOURNEY_FORMATS.includes(preset)).map(renderPreset)}
+          </div>
+        ) : (
+          <button className="btn btn-sm" onClick={() => setShowPresets(true)}>
+            Choose a format...
+          </button>
+        )}
+        <p className="field-help">
+          Applying a format rebuilds the board and clears every player and pick. Your unique-uma
+          rule is kept; the format decides the rounds and whether umas lock between them.
+        </p>
+      </div>
       <div className="field">
         <span className="field-label">Unique uma rule</span>
         <div className="mode-options">
@@ -104,10 +145,70 @@ export function SettingsDialog({ roster, dispatch, onClose }: SettingsDialogProp
         </div>
       </div>
 
-      {roster.teams.map((team) => (
+      <div className="field">
+        <span className="field-label">Rounds</span>
+        <div className="lane-editor">
+          {roster.rounds.map((r, index) => (
+            <div className="lane-row round-row" key={r.id}>
+              <input
+                type="text"
+                value={r.name}
+                placeholder={`Round ${index + 1}`}
+                onChange={(event) =>
+                  dispatch({ type: 'setRoundName', roundId: r.id, name: event.target.value })
+                }
+                aria-label="Round name"
+              />
+              <span className="round-row-count">
+                {totalSlots(roundLanes(r))} slots
+              </span>
+              <button
+                className="btn btn-sm btn-ghost btn-danger"
+                disabled={!multiRound}
+                onClick={() => {
+                  const used = roundLanes(r).some((lane) =>
+                    lane.slots.some((slot) => slot.player.trim() || slot.picks.length > 0),
+                  );
+                  if (!used || window.confirm(`Delete ${r.name || 'this round'} and its picks?`)) {
+                    dispatch({ type: 'removeRound', roundId: r.id });
+                  }
+                }}
+              >
+                Delete
+              </button>
+            </div>
+          ))}
+        </div>
+        <button
+          className="btn btn-sm"
+          style={{ marginTop: 8 }}
+          onClick={() => dispatch({ type: 'addRound' })}
+        >
+          + Add round
+        </button>
+        <label className="check-row">
+          <input
+            type="checkbox"
+            checked={roster.settings.lockAcrossRounds}
+            onChange={(event) =>
+              dispatch({ type: 'setLockAcrossRounds', lock: event.target.checked })
+            }
+          />
+          <span>
+            <span className="mode-option-title">Lock umas between rounds</span>
+            <span className="mode-option-desc" style={{ display: 'block' }}>
+              An uma a team locks in for one round can't be picked by that team in any other
+              round (Nuzlocke). Off means every round starts fresh.
+            </span>
+          </span>
+        </label>
+      </div>
+
+      {round.teams.map((team) => (
         <div className="field" key={team.id}>
           <span className="field-label">
-            {roster.teams.length > 1 ? `${team.name || 'Team'} groups` : 'Groups'}
+            {round.teams.length > 1 ? `${team.name || 'Team'} groups` : 'Groups'}
+            {multiRound && ` in ${round.name || `Round ${roundIndex + 1}`}`}
           </span>
           <div className="lane-editor">
             {team.lanes.map((lane) => (
@@ -193,30 +294,6 @@ export function SettingsDialog({ roster, dispatch, onClose }: SettingsDialogProp
         </p>
       </div>
 
-      <div className="field" style={{ marginBottom: 0 }}>
-        <span className="field-label">Start from a format</span>
-        {showPresets ? (
-          <div className="preset-list">
-            {PRESETS.map((preset) => (
-              <button
-                className="preset-option"
-                key={preset.id}
-                onClick={() => applyPreset(preset.id)}
-              >
-                <span className="preset-title" style={{ display: 'block' }}>
-                  {preset.label}
-                </span>
-                <span className="preset-desc">{preset.description}</span>
-              </button>
-            ))}
-          </div>
-        ) : (
-          <button className="btn btn-sm" onClick={() => setShowPresets(true)}>
-            Choose a format...
-          </button>
-        )}
-        <p className="field-help">Applying a format rebuilds the board and clears every pick.</p>
-      </div>
     </Modal>
   );
 }

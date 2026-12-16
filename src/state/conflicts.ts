@@ -8,6 +8,8 @@ export interface ClaimRef {
   who: string;
   /** The exact card that produced this claim, which may be an alt of the one asked about. */
   cardId: string;
+  /** Set when the claim comes from another round of the tourney. */
+  roundName?: string;
 }
 
 export type PickStatus =
@@ -25,6 +27,17 @@ export interface ConflictMap {
   claims: Map<string, ClaimRef>;
   /** Card id -> every slot listing it as a maybe. */
   maybes: Map<string, ClaimRef[]>;
+  /**
+   * Card id -> where this team locked it in during another round. Only filled when the board
+   * locks umas across rounds. Blocks picks just like `claims`.
+   */
+  otherRounds: Map<string, ClaimRef>;
+}
+
+/** The same team in another round, for locking umas across rounds. */
+export interface OtherRound {
+  roundName: string;
+  team: Team;
 }
 
 function describeSlot(slot: Slot, laneName: string, index: number): string {
@@ -46,10 +59,44 @@ function claimedIds(card: UmaCard, settings: Settings, catalog: Catalog): string
  * Claims within one team. Each team is its own board, so a pick in Team 1 never blocks or
  * flags the same uma in Team 2.
  */
-export function buildConflictMap(team: Team, settings: Settings, catalog: Catalog): ConflictMap {
+export function buildConflictMap(
+  team: Team,
+  settings: Settings,
+  catalog: Catalog,
+  otherRounds: OtherRound[] = [],
+): ConflictMap {
   const claims = new Map<string, ClaimRef>();
   const maybes = new Map<string, ClaimRef[]>();
-  if (settings.uniqueMode === 'off') return { claims, maybes };
+  const used = new Map<string, ClaimRef>();
+  const result = { claims, maybes, otherRounds: used };
+
+  // An uma used in another round is gone for the whole tourney, even when the per-round rule
+  // is off. In 'off' mode only that exact outfit is blocked.
+  if (settings.lockAcrossRounds) {
+    const roundSettings: Settings =
+      settings.uniqueMode === 'off' ? { ...settings, uniqueMode: 'outfit' } : settings;
+    for (const other of otherRounds) {
+      for (const lane of other.team.lanes) {
+        lane.slots.forEach((slot, index) => {
+          if (!isLockedIn(slot)) return;
+          const card = catalog.byCardId.get(slot.picks[0]);
+          if (!card) return;
+          const ref: ClaimRef = {
+            slotId: slot.id,
+            laneName: lane.name,
+            who: `${describeSlot(slot, lane.name, index)} in ${other.roundName}`,
+            cardId: card.cardId,
+            roundName: other.roundName,
+          };
+          for (const cardId of claimedIds(card, roundSettings, catalog)) {
+            if (!used.has(cardId)) used.set(cardId, ref);
+          }
+        });
+      }
+    }
+  }
+
+  if (settings.uniqueMode === 'off') return result;
 
   for (const lane of team.lanes) {
     lane.slots.forEach((slot, index) => {
@@ -78,7 +125,7 @@ export function buildConflictMap(team: Team, settings: Settings, catalog: Catalo
     });
   }
 
-  return { claims, maybes };
+  return result;
 }
 
 /** Status of `cardId` as seen from `slotId` (pass null for a neutral, board-wide view). */
@@ -87,6 +134,9 @@ export function statusFor(
   cardId: string,
   slotId: string | null,
 ): PickStatus {
+  const used = conflicts.otherRounds.get(cardId);
+  if (used) return { kind: 'taken', by: used };
+
   const claim = conflicts.claims.get(cardId);
   if (claim) return claim.slotId === slotId ? { kind: 'mine' } : { kind: 'taken', by: claim };
 
@@ -117,7 +167,6 @@ export function boardIssues(
   catalog: Catalog,
   conflicts: ConflictMap,
 ): BoardIssue[] {
-  if (settings.uniqueMode === 'off') return [];
   const issues: BoardIssue[] = [];
 
   for (const lane of team.lanes) {
@@ -125,6 +174,16 @@ export function boardIssues(
       if (!isLockedIn(slot)) return;
       const card = catalog.byCardId.get(slot.picks[0]);
       if (!card) return;
+      const used = conflicts.otherRounds.get(card.cardId);
+      if (used) {
+        const who = describeSlot(slot, lane.name, index);
+        issues.push({
+          slotId: slot.id,
+          message: `${who} locked in ${card.characterName}, already used by ${used.who}.`,
+        });
+        return;
+      }
+      if (settings.uniqueMode === 'off') return;
       const claim = conflicts.claims.get(card.cardId);
       // A lock-in that someone else already claimed: two players ended up on the same uma.
       if (claim && claim.slotId !== slot.id) {
