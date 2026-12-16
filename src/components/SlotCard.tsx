@@ -170,8 +170,6 @@ export function SlotCard({
         </div>
       )}
 
-      {previous !== undefined && <PreviousLine previous={previous} catalog={catalog} />}
-
       {/* One line, always present, so a warning never makes a card taller than its neighbours. */}
       {(() => {
         const usedIn =
@@ -193,6 +191,14 @@ export function SlotCard({
               : tentative
                 ? { kind: 'maybe', text: `Undecided: ${cards.length} options` }
                 : null;
+        // From the second round on, a card with nothing to warn about shows last round instead.
+        if (!status && previous) {
+          return (
+            <div className="slot-status">
+              <PreviousLine previous={previous} catalog={catalog} />
+            </div>
+          );
+        }
         return (
           <div
             className={status ? `slot-status slot-status-${status.kind}` : 'slot-status'}
@@ -244,15 +250,14 @@ export function SlotCard({
   );
 }
 
-/** "Round 1: Special Week", plus where they played if they've moved. Always one line high. */
+/** "Round 1: Special Week", plus where they played if they've moved. */
 function PreviousLine({
   previous,
   catalog,
 }: {
-  previous: PreviousPlacement | null;
+  previous: PreviousPlacement;
   catalog: Catalog;
 }) {
-  if (!previous) return <div className="prev-round" />;
   if (previous.absent) {
     return (
       <div className="prev-round">

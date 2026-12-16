@@ -394,8 +394,6 @@ function Picker({ boot, catalog }: { boot: Boot; catalog: Catalog }) {
   }, [pickerSlotId, openSlot]);
 
   const lanes = roundLanes(round);
-  const filled = filledSlots(lanes);
-  const total = totalSlots(lanes);
   const multiTeam = round.teams.length > 1;
   const teamCount = round.teams.length;
 
@@ -513,6 +511,20 @@ function Picker({ boot, catalog }: { boot: Boot; catalog: Catalog }) {
           view={boardView}
           onViewChange={setView}
           dispatch={dispatch}
+          side={
+            boardView === 'board' && (
+              <>
+                {multiRound && roster.settings.lockAcrossRounds && (
+                  <span>Umas locked between rounds</span>
+                )}
+                {previousRound && (
+                  <button className="btn btn-sm btn-ghost" onClick={copyPreviousLineUp}>
+                    Copy line-up from {previousRound.name}
+                  </button>
+                )}
+              </>
+            )
+          }
         />
 
         {boardView === 'overview' ? (
@@ -524,28 +536,6 @@ function Picker({ boot, catalog }: { boot: Boot; catalog: Catalog }) {
           />
         ) : (
         <>
-        <div className="meta-row">
-          <span className="progress-pill">
-            {filled} / {total} slots picked
-          </span>
-          {multiRound && roster.settings.lockAcrossRounds && (
-            <span>Umas used in another round are locked</span>
-          )}
-          <span>
-            {roster.settings.uniqueMode === 'character'
-              ? 'One uma per character, alts included'
-              : roster.settings.uniqueMode === 'outfit'
-                ? 'One uma per outfit, alts allowed'
-                : 'No unique-uma restriction'}
-          </span>
-          <span>Add more than one uma to a slot to mark it as undecided.</span>
-          <span>Drag a card by its number to move it. Empty cards it lands on are removed.</span>
-          {previousRound && (
-            <button className="btn btn-sm btn-ghost" onClick={copyPreviousLineUp}>
-              Copy line-up from {previousRound.name}
-            </button>
-          )}
-        </div>
 
         <datalist id={MEMBER_LIST_ID}>
           {members

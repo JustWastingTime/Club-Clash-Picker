@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { MAX_ROUNDS, filledSlots, roundLanes, totalSlots, type Roster } from '../state/model';
 import type { RosterAction } from '../state/rosterStore';
 
@@ -10,6 +11,8 @@ interface RoundBarProps {
   view: BoardView;
   onViewChange: (view: BoardView) => void;
   dispatch: (action: RosterAction) => void;
+  /** Extra controls for the round on screen, shown at the right end of the bar. */
+  side?: ReactNode;
 }
 
 /** Tabs for the rounds of a tourney, plus the switch to the all-rounds overview. */
@@ -20,6 +23,7 @@ export function RoundBar({
   view,
   onViewChange,
   dispatch,
+  side,
 }: RoundBarProps) {
   const multiRound = roster.rounds.length > 1;
   return (
@@ -66,6 +70,8 @@ export function RoundBar({
           </button>
         )}
       </div>
+      <div className="round-bar-side">
+        {side}
       {multiRound && (
         <div className="view-toggle" role="group" aria-label="View">
           <button
@@ -82,6 +88,7 @@ export function RoundBar({
           </button>
         </div>
       )}
+      </div>
     </div>
   );
 }

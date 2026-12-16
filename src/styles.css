@@ -242,7 +242,7 @@ button:focus-visible {
 
 .board {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
   gap: 14px;
   /* Columns in a row share one height; "+ Add player" sits at the bottom of each. */
   align-items: stretch;
@@ -364,7 +364,7 @@ button:focus-visible {
 /* Every card's uma area is the same height, however many umas it holds, so the board
    lines up in neat rows. */
 .picks {
-  --picks-height: 118px;
+  --picks-height: 96px;
   display: grid;
   grid-template-columns: 1fr;
   gap: 6px;
@@ -463,22 +463,22 @@ button:focus-visible {
    The source art is a transparent cutout already framed to the upper body, so it's shown
    whole rather than masked into a circle, which would clip arms and shoulders. */
 .sprite {
-  width: 104px;
-  height: 104px;
+  width: 84px;
+  height: 84px;
   object-fit: contain;
   display: block;
   flex-shrink: 0;
 }
 
 .picks-multi .sprite {
-  width: 62px;
-  height: 62px;
+  width: 46px;
+  height: 46px;
 }
 
 .picks-3 .sprite,
 .picks-many .sprite {
-  width: 52px;
-  height: 52px;
+  width: 42px;
+  height: 42px;
 }
 
 .picks-multi .pick {
@@ -820,7 +820,7 @@ body.is-dragging * {
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
-  margin-bottom: 12px;
+  margin-bottom: 8px;
 }
 
 .team-name-input {
@@ -828,10 +828,10 @@ body.is-dragging * {
   border: none;
   border-bottom: 1px dashed transparent;
   padding: 2px 0;
-  font-size: 19px;
+  font-size: 17px;
   font-weight: 650;
   min-width: 0;
-  width: 220px;
+  width: 200px;
 }
 
 .team-name-input:hover,
@@ -1823,8 +1823,24 @@ body.is-dragging * {
   display: flex;
   align-items: flex-end;
   gap: 12px;
-  margin-bottom: 16px;
+  margin-bottom: 12px;
   border-bottom: 1px solid var(--border);
+  /* Stays at the top while scrolling, so switching rounds never means scrolling back up. */
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: var(--bg);
+  padding-top: 6px;
+}
+
+.round-bar-side {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--text-faint);
 }
 
 .round-tabs {
@@ -1839,9 +1855,9 @@ body.is-dragging * {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 1px;
-  min-width: 128px;
-  padding: 8px 14px 9px;
+  gap: 0;
+  min-width: 120px;
+  padding: 6px 14px 7px;
   border: 1px solid var(--border);
   border-bottom: none;
   border-radius: var(--radius-sm) var(--radius-sm) 0 0;
@@ -1891,7 +1907,6 @@ body.is-dragging * {
 .view-toggle {
   display: flex;
   gap: 2px;
-  margin-bottom: 8px;
   padding: 3px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
@@ -1911,17 +1926,12 @@ body.is-dragging * {
   color: var(--text);
 }
 
-/* Last round's pick on a card. Fixed height so cards keep lining up. */
+/* Last round's pick, shown in the card's status line when there's no warning to show. */
 .prev-round {
   display: flex;
   align-items: center;
   gap: 5px;
-  height: 18px;
-  margin-top: 4px;
-  font-size: 11px;
   color: var(--text-faint);
-  overflow: hidden;
-  white-space: nowrap;
   min-width: 0;
 }
 
@@ -1937,8 +1947,8 @@ body.is-dragging * {
 }
 
 .prev-portrait {
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
   object-fit: cover;
   object-position: top;
@@ -1950,7 +1960,8 @@ body.is-dragging * {
   flex: 0 0 auto;
   font-size: 10.5px;
   font-weight: 600;
-  padding: 1px 6px;
+  line-height: 13px;
+  padding: 0 6px;
   border-radius: 999px;
   background: var(--accent-soft);
   color: var(--accent);
