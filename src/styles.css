@@ -2107,3 +2107,9 @@ body.is-dragging * {
   color: var(--text-faint);
   margin-top: 6px;
 }
+
+/* Single-team boards have no team header; this row only holds the copy-image button. */
+.team-header-solo {
+  justify-content: flex-end;
+  margin-bottom: 6px;
+}

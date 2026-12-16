@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Board } from './components/Board';
+import { CopyTeamImageButton } from './components/CopyTeamImageButton';
 import { ClubRosterDialog } from './components/ClubRosterDialog';
 import { RosterSidebar } from './components/RosterSidebar';
 import { RoundBar, type BoardView } from './components/RoundBar';
@@ -263,6 +264,7 @@ function Picker({ boot, catalog }: { boot: Boot; catalog: Catalog }) {
   const roundIndex = Math.min(roundChoice, roster.rounds.length - 1);
   const round = roster.rounds[roundIndex];
   const [view, setView] = useState<BoardView>('board');
+  const teamElements = useRef(new Map<string, HTMLElement>());
   const multiRound = roster.rounds.length > 1;
   const boardView = multiRound ? view : 'board';
 
@@ -558,8 +560,15 @@ function Picker({ boot, catalog }: { boot: Boot; catalog: Catalog }) {
         {round.teams.map((team, teamIndex) => {
           const teamLanes = team.lanes;
           return (
-            <section className={multiTeam ? 'team team-multi' : 'team'} key={team.id}>
-              {multiTeam && (
+            <section
+              className={multiTeam ? 'team team-multi' : 'team'}
+              key={team.id}
+              ref={(element) => {
+                if (element) teamElements.current.set(team.id, element);
+                else teamElements.current.delete(team.id);
+              }}
+            >
+              {multiTeam ? (
                 <div className="team-header">
                   <input
                     className="team-name-input"
@@ -574,6 +583,10 @@ function Picker({ boot, catalog }: { boot: Boot; catalog: Catalog }) {
                     {filledSlots(teamLanes)} / {totalSlots(teamLanes)}
                   </span>
                   <span className="team-hint">Uniques are counted separately for each team</span>
+                  <CopyTeamImageButton
+                    getTarget={() => teamElements.current.get(team.id) ?? null}
+                    teamName={team.name}
+                  />
                   {teamIndex > 0 && (
                     <button
                       className="btn btn-sm btn-ghost btn-danger"
@@ -592,6 +605,13 @@ function Picker({ boot, catalog }: { boot: Boot; catalog: Catalog }) {
                       Remove team
                     </button>
                   )}
+                </div>
+              ) : (
+                <div className="team-header team-header-solo" data-capture-hide>
+                  <CopyTeamImageButton
+                    getTarget={() => teamElements.current.get(team.id) ?? null}
+                    teamName={team.name}
+                  />
                 </div>
               )}
               <Board
