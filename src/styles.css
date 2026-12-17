@@ -1520,7 +1520,70 @@ body.is-dragging * {
 }
 
 .roster-sidebar-open {
-  width: 290px;
+  display: flex;
+  width: 322px;
+}
+
+.roster-sidebar-open > .roster-sidebar-inner {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Team tabs down the sidebar's right edge, like binder tabs. */
+.team-tabs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 0 0 32px;
+  padding: 56px 0 12px;
+  border-left: 1px solid var(--border);
+  overflow-y: auto;
+}
+
+.team-tab {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 84px;
+  padding: 10px 0;
+  border: 1px solid transparent;
+  border-left: none;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: var(--surface-2);
+  color: var(--text-dim);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+
+.team-tab:hover {
+  background: var(--border);
+  color: var(--text);
+}
+
+.team-tab-on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.team-tab-label {
+  writing-mode: vertical-rl;
+  white-space: nowrap;
+  max-height: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.team-tab-add {
+  min-height: 36px;
+  font-size: 16px;
+  background: none;
+  border: 1px dashed var(--border-strong);
+  border-left: none;
 }
 
 .roster-sidebar-accepting {
@@ -1764,7 +1827,7 @@ body.is-dragging * {
     position: fixed;
     left: 0;
     top: 0;
-    width: min(300px, 86vw);
+    width: min(332px, 92vw);
     box-shadow: 8px 0 30px #0008;
   }
 

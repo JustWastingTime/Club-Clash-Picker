@@ -401,6 +401,56 @@ function Picker({ boot, catalog }: { boot: Boot; catalog: Catalog }) {
   const multiTeam = round.teams.length > 1;
   const teamCount = round.teams.length;
 
+  // The sidebar's team tabs: which team is in view, and jumping to one.
+  const [activeTeamId, setActiveTeamId] = useState<string | null>(null);
+  useEffect(() => {
+    if (view !== 'board') return;
+    const update = () => {
+      let current: string | null = round.teams[0]?.id ?? null;
+      for (const team of round.teams) {
+        const element = teamElements.current.get(team.id);
+        if (element && element.getBoundingClientRect().top <= window.innerHeight * 0.35) {
+          current = team.id;
+        }
+      }
+      setActiveTeamId(current);
+    };
+    update();
+    window.addEventListener('scroll', update, { passive: true });
+    window.addEventListener('resize', update);
+    return () => {
+      window.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+    };
+  }, [view, round]);
+
+  const scrollToTeam = (teamId: string) => {
+    setView('board');
+    requestAnimationFrame(() => {
+      const element = teamElements.current.get(teamId);
+      if (!element) return;
+      const top = element.getBoundingClientRect().top + window.scrollY - 12;
+      window.scrollTo({ top, behavior: 'smooth' });
+      setActiveTeamId(teamId);
+    });
+  };
+
+  const pendingTeamScroll = useRef<Set<string> | null>(null);
+  const addTeamAndShow = () => {
+    const before = new Set(round.teams.map((team) => team.id));
+    dispatch({ type: 'addTeam' });
+    pendingTeamScroll.current = before;
+  };
+  useEffect(() => {
+    const before = pendingTeamScroll.current;
+    if (!before) return;
+    const added = round.teams.find((team) => !before.has(team.id));
+    if (!added) return;
+    pendingTeamScroll.current = null;
+    scrollToTeam(added.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [round]);
+
   // From the overview: open that round and bring the player's card into view.
   const jumpToSlot = (index: number, slotId: string) => {
     setRoundIndex(index);
@@ -442,6 +492,13 @@ function Picker({ boot, catalog }: { boot: Boot; catalog: Catalog }) {
         multiTeam={multiTeam}
         drag={drag}
         onManage={() => setShowClub(true)}
+        teamTabs={round.teams.map((team, index) => ({
+          id: team.id,
+          label: team.name.trim() || `Team ${index + 1}`,
+        }))}
+        activeTeamId={view === 'board' ? activeTeamId : null}
+        onSelectTeam={scrollToTeam}
+        onAddTeam={teamCount < MAX_TEAMS ? addTeamAndShow : undefined}
       />
       <div className="app">
         <header className="app-header">
