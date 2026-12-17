@@ -14,6 +14,12 @@ interface RosterSidebarProps {
   multiTeam: boolean;
   drag: SlotDrag;
   onManage: () => void;
+  /** One tab per team, down the sidebar's right edge. */
+  teamTabs: { id: string; label: string }[];
+  activeTeamId: string | null;
+  onSelectTeam: (teamId: string) => void;
+  /** Left out once the board has as many teams as it can hold. */
+  onAddTeam?: () => void;
 }
 
 type Filter = 'unplaced' | 'all';
@@ -37,6 +43,10 @@ export function RosterSidebar({
   multiTeam,
   drag,
   onManage,
+  teamTabs,
+  activeTeamId,
+  onSelectTeam,
+  onAddTeam,
 }: RosterSidebarProps) {
   const [filter, setFilterState] = useState<Filter>(loadFilter);
   const [query, setQuery] = useState('');
@@ -192,6 +202,25 @@ export function RosterSidebar({
             : 'Drag a member onto a card to put them in. Drag a card here to take them out.'}
         </div>
       </div>
+
+      <nav className="team-tabs" aria-label="Teams">
+        {teamTabs.map((tab) => (
+          <button
+            key={tab.id}
+            className={tab.id === activeTeamId ? 'team-tab team-tab-on' : 'team-tab'}
+            aria-current={tab.id === activeTeamId ? 'true' : undefined}
+            onClick={() => onSelectTeam(tab.id)}
+            title={`Go to ${tab.label}`}
+          >
+            <span className="team-tab-label">{tab.label}</span>
+          </button>
+        ))}
+        {onAddTeam && (
+          <button className="team-tab team-tab-add" onClick={onAddTeam} title="Add a team">
+            +
+          </button>
+        )}
+      </nav>
     </aside>
   );
 }
